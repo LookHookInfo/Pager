@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+let cache: { items: NewsItem[]; ts: number } = { items: [], ts: 0 };
+
 interface FeedSource {
   name: string;
   url: string;
@@ -10,38 +14,7 @@ interface FeedSource {
   category: string;
 }
 
-const FEEDS: FeedSource[] = [
-  { name: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/", icon: "📰", category: "general" },
-  { name: "CoinTelegraph", url: "https://cointelegraph.com/rss", icon: "⚡", category: "general" },
-  { name: "crypto.news", url: "https://crypto.news/feed/", icon: "🪙", category: "general" },
-  { name: "Bitcoin.com News", url: "https://news.bitcoin.com/feed/", icon: "₿", category: "general" },
-  { name: "NewsBTC", url: "https://www.newsbtc.com/feed/", icon: "💰", category: "general" },
-  { name: "Decrypt", url: "https://decrypt.co/feed", icon: "🔐", category: "web3" },
-  { name: "Watcher Guru", url: "https://watcher.guru/feed/", icon: "👁", category: "breaking" },
-  { name: "U.Today", url: "https://u.today/rss", icon: "📋", category: "breaking" },
-  { name: "Bitcoin Magazine", url: "https://bitcoinmagazine.com/feed", icon: "₿", category: "bitcoin" },
-  { name: "Bitcoinist", url: "https://bitcoinist.com/feed/", icon: "₿", category: "bitcoin" },
-  { name: "The Block", url: "https://www.theblock.co/rss.xml", icon: "🔍", category: "research" },
-  { name: "CryptoPotato", url: "https://cryptopotato.com/feed/", icon: "📈", category: "analysis" },
-  { name: "AMBCrypto", url: "https://ambcrypto.com/feed/", icon: "🧠", category: "analysis" },
-  { name: "BeInCrypto", url: "https://beincrypto.com/feed/", icon: "📊", category: "analysis" },
-  { name: "CoinPedia", url: "https://coinpedia.org/feed/", icon: "🪙", category: "analysis" },
-  { name: "Unchained", url: "https://unchainedcrypto.com/feed/", icon: "🔗", category: "defi" },
-  { name: "The Defiant", url: "https://thedefiant.io/feed", icon: "🦇", category: "defi" },
-  { name: "Cryptonews", url: "https://cryptonews.com/news/feed/", icon: "📜", category: "regulation" },
-  { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml", icon: "🌍", category: "geopolitics" },
-  { name: "DW News", url: "https://rss.dw.com/rdf/rss-en-all", icon: "🌐", category: "geopolitics" },
-  { name: "MarketWatch", url: "https://feeds.marketwatch.com/marketwatch/topstories/", icon: "📊", category: "economy" },
-  { name: "Investing.com", url: "https://www.investing.com/rss/news.rss", icon: "💹", category: "economy" },
-  { name: "FT Markets", url: "https://www.ft.com/markets?format=rss", icon: "🏦", category: "economy" },
-  { name: "CNBC Economy", url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258", icon: "🇺🇸", category: "economy" },
-  { name: "TechCrunch", url: "https://techcrunch.com/feed/", icon: "🤖", category: "tech" },
-  { name: "The Verge", url: "https://www.theverge.com/rss/index.xml", icon: "🔬", category: "tech" },
-];
-
-const DEFAULT_MAX_AGE_HOURS = 24;
-
-interface ParsedItem {
+interface NewsItem {
   title: string;
   link: string;
   pubDate: string;
@@ -51,211 +24,130 @@ interface ParsedItem {
   category: string;
 }
 
-function extractTag(xml: string, tag: string): string {
-  const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-  return match ? match[1] : "";
-}
+const FEEDS: FeedSource[] = [
+  { name: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/", icon: "📰", category: "general" },
+  { name: "CoinTelegraph", url: "https://cointelegraph.com/rss", icon: "⚡", category: "general" },
+  { name: "crypto.news", url: "https://crypto.news/feed/", icon: "🪙", category: "general" },
+  { name: "Decrypt", url: "https://decrypt.co/feed", icon: "🔐", category: "web3" },
+  { name: "The Block", url: "https://www.theblock.co/rss.xml", icon: "🔍", category: "research" },
+  { name: "Bitcoin Magazine", url: "https://bitcoinmagazine.com/feed", icon: "₿", category: "bitcoin" },
+  { name: "Watcher Guru", url: "https://watcher.guru/feed/", icon: "👁", category: "breaking" },
+  { name: "U.Today", url: "https://u.today/rss", icon: "📋", category: "breaking" },
+  { name: "CryptoPotato", url: "https://cryptopotato.com/feed/", icon: "📈", category: "analysis" },
+  { name: "BeInCrypto", url: "https://beincrypto.com/feed/", icon: "📊", category: "analysis" },
+  { name: "CoinPedia", url: "https://coinpedia.org/feed/", icon: "🪙", category: "analysis" },
+  { name: "The Defiant", url: "https://thedefiant.io/feed", icon: "🦇", category: "defi" },
+];
 
-function extractAttr(xml: string, tag: string, attr: string): string {
-  const match = xml.match(new RegExp(`<${tag}[^>]*\\s${attr}=["']([^"']*)["']`, "i"));
-  return match ? match[1] : "";
-}
-
-function cleanCdata(text: string): string {
+function decode(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&nbsp;/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function limitDescription(text: string): string {
-  return text.slice(0, 300);
+function pickTag(block: string, tags: string[]): string {
+  for (const tag of tags) {
+    const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
+    if (m?.[1]) return decode(m[1]);
+  }
+  return "";
 }
 
-function parseDate(value: string): number {
-  if (!value) return Date.now();
-  const t = new Date(value).getTime();
-  return Number.isNaN(t) ? Date.now() : t;
+function pickLink(block: string): string {
+  const href = block.match(/<link[^>]*\bhref=["']([^"']+)["'][^>]*\/?>/i)?.[1];
+  if (href) return href.trim();
+  const atomLink = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1];
+  if (atomLink) return decode(atomLink);
+  const guid = block.match(/<guid[^>]*>([\s\S]*?)<\/guid>/i)?.[1];
+  const g = guid ? decode(guid) : "";
+  return g.startsWith("http") ? g : "";
 }
 
-function parseRss2Items(xml: string, source: FeedSource): ParsedItem[] {
-  const items: ParsedItem[] = [];
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
-  let match;
+function parseFeed(xml: string, source: FeedSource): NewsItem[] {
+  const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) || [];
+  const items: NewsItem[] = [];
 
-  while ((match = itemRegex.exec(xml)) !== null) {
-    const itemXml = match[1];
-    const title = cleanCdata(extractTag(itemXml, "title"));
-    const link = cleanCdata(extractTag(itemXml, "link"));
-    const pubDate = parseDate(cleanCdata(extractTag(itemXml, "pubDate")));
-    const description = limitDescription(cleanCdata(extractTag(itemXml, "description")));
+  for (const block of blocks) {
+    const title = pickTag(block, ["title"]);
+    const link = pickLink(block);
+    const pubDateRaw = pickTag(block, ["pubDate", "published", "updated", "dc:date"]);
+    const ts = new Date(pubDateRaw).getTime();
+    const description = pickTag(block, ["description", "summary", "content:encoded", "content"]).slice(0, 300);
 
-    if (title && link) {
-      items.push({
-        title,
-        link,
-        pubDate: new Date(pubDate).toISOString(),
-        description,
-        source: source.name,
-        sourceIcon: source.icon,
-        category: source.category,
-      });
-    }
+    if (!title || !link || !Number.isFinite(ts) || ts <= 0) continue;
+
+    items.push({
+      title,
+      link,
+      pubDate: new Date(ts).toISOString(),
+      description,
+      source: source.name,
+      sourceIcon: source.icon,
+      category: source.category,
+    });
   }
 
   return items;
 }
 
-function parseAtomItems(xml: string, source: FeedSource): ParsedItem[] {
-  const items: ParsedItem[] = [];
-  const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
-  let match;
-
-  while ((match = entryRegex.exec(xml)) !== null) {
-    const entryXml = match[1];
-    const title = cleanCdata(extractTag(entryXml, "title"));
-    const link =
-      extractAttr(entryXml, "link", "href") || cleanCdata(extractTag(entryXml, "link"));
-    const pubDate = parseDate(
-      cleanCdata(extractTag(entryXml, "published") || extractTag(entryXml, "updated"))
-    );
-    const description = limitDescription(
-      cleanCdata(extractTag(entryXml, "summary") || extractTag(entryXml, "content"))
-    );
-
-    if (title && link) {
-      items.push({
-        title,
-        link,
-        pubDate: new Date(pubDate).toISOString(),
-        description,
-        source: source.name,
-        sourceIcon: source.icon,
-        category: source.category,
-      });
-    }
-  }
-
-  return items;
-}
-
-function parseRdfItems(xml: string, source: FeedSource): ParsedItem[] {
-  const items: ParsedItem[] = [];
-  const itemRegex = /<item rdf:about="([^"]*)">([\s\S]*?)<\/item>/gi;
-  let match;
-
-  while ((match = itemRegex.exec(xml)) !== null) {
-    const link = match[1];
-    const itemXml = match[2];
-    const title = cleanCdata(extractTag(itemXml, "title"));
-    const pubDate = parseDate(cleanCdata(extractTag(itemXml, "dc:date")));
-    const description = limitDescription(cleanCdata(extractTag(itemXml, "description")));
-
-    if (title && link) {
-      items.push({
-        title,
-        link,
-        pubDate: new Date(pubDate).toISOString(),
-        description,
-        source: source.name,
-        sourceIcon: source.icon,
-        category: source.category,
-      });
-    }
-  }
-
-  return items;
-}
-
-function parseFeed(xml: string, source: FeedSource): ParsedItem[] {
-  const rss2 = parseRss2Items(xml, source);
-  if (rss2.length) return rss2;
-
-  const atom = parseAtomItems(xml, source);
-  if (atom.length) return atom;
-
-  const rdf = parseRdfItems(xml, source);
-  if (rdf.length) return rdf;
-
-  return [];
-}
-
-async function fetchFeed(source: FeedSource): Promise<ParsedItem[]> {
+async function fetchFeed(source: FeedSource): Promise<NewsItem[]> {
   try {
     const res = await fetch(source.url, {
       signal: AbortSignal.timeout(15000),
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; PagerBot/1.0)",
-        Accept: "application/xml, application/rss+xml, application/atom+xml, text/xml, */*",
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
       },
+      cache: "no-store",
     });
-
-    if (!res.ok) {
-      console.warn(`[NEWS] ${source.name}: HTTP ${res.status}`);
-      return [];
-    }
-
-    const text = await res.text();
-    const isXml = text.trim().startsWith("<?xml") || text.trim().startsWith("<rss") || text.trim().startsWith("<feed") || text.trim().startsWith("<rdf");
-    if (!isXml) {
-      console.warn(`[NEWS] ${source.name}: Non-XML response`);
-      return [];
-    }
-
-    const items = parseFeed(text, source);
-    console.log(`[NEWS] ${source.name}: ${items.length} items`);
-    return items;
-  } catch (e: any) {
-    console.warn(`[NEWS] ${source.name}: Timeout or error`);
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseFeed(xml, source);
+  } catch {
     return [];
   }
 }
 
 export async function GET(request: Request) {
+  const now = Date.now();
   const { searchParams } = new URL(request.url);
-  const sourceFilter = searchParams.get("source") || "all";
-  const limit = Math.min(Number(searchParams.get("limit")) || 60, 120);
-const maxAgeHours = Math.min(
-    Number(searchParams.get("maxAge")) || DEFAULT_MAX_AGE_HOURS,
-    DEFAULT_MAX_AGE_HOURS
-  );
-  const cutoff = Date.now() - maxAgeHours * 60 * 60 * 1000;
+  const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 60, 1), 120);
+  const source = searchParams.get("source") || "all";
+  const cutoff = now - MAX_AGE_MS;
 
-  const feedsToFetch =
-    sourceFilter === "all"
-      ? FEEDS
-      : FEEDS.filter((f) => f.name.toLowerCase() === sourceFilter.toLowerCase());
+  if (now - cache.ts < CACHE_TTL_MS) {
+    const fresh = cache.items.filter((i) => new Date(i.pubDate).getTime() >= cutoff);
+    if (fresh.length > 0) {
+      return NextResponse.json({
+        items: fresh.slice(0, limit),
+        sources: FEEDS.map((f) => ({ name: f.name, icon: f.icon, category: f.category })),
+        total: fresh.length,
+      });
+    }
+  }
 
-  console.log(`[NEWS] Fetching ${feedsToFetch.length} feeds`);
+  const feeds = source === "all" ? FEEDS : FEEDS.filter((f) => f.name.toLowerCase() === source.toLowerCase());
+  const results = await Promise.allSettled(feeds.map(fetchFeed));
+  const items = results
+    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+    .filter((i) => new Date(i.pubDate).getTime() >= cutoff)
+    .sort((a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime());
 
-  const results = await Promise.allSettled(feedsToFetch.map(fetchFeed));
+  if (items.length > 0) cache = { items, ts: now };
 
-  const fulfilled = results
-    .filter((r): r is PromiseFulfilledResult<ParsedItem[]> => r.status === "fulfilled")
-    .flatMap((r) => r.value);
-
-  const allItems = fulfilled
-    .filter((item) => {
-      const t = item.pubDate ? new Date(item.pubDate).getTime() : 0;
-      return t >= cutoff;
-    })
-    .sort((a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime())
-    .slice(0, limit);
-
-  const sources = FEEDS.map((f) => ({
-    name: f.name,
-    icon: f.icon,
-    category: f.category,
-  }));
-
-  return NextResponse.json({ items: allItems, sources, total: allItems.length });
+  return NextResponse.json({
+    items: items.slice(0, limit),
+    sources: FEEDS.map((f) => ({ name: f.name, icon: f.icon, category: f.category })),
+    total: items.length,
+  });
 }

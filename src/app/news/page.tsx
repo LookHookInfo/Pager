@@ -27,6 +27,7 @@ interface Source {
 function timeAgo(dateStr: string): string {
   const now = Date.now();
   const then = new Date(dateStr).getTime();
+  if (Number.isNaN(then)) return "just now";
   const diffMs = now - then;
   const mins = Math.floor(diffMs / 60000);
   if (mins < 1) return "just now";
@@ -116,7 +117,7 @@ export default function NewsPage() {
               Fresh Signal.
             </h1>
             <p className="text-lg text-[var(--text-dim)] leading-relaxed">
-              Real-time crypto news from 26 sources. Pick a story, rewrite it with AI, publish on Pager.
+              Real-time crypto news from top sources. Fresh stories from the last 24 hours, ready to rewrite with AI.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -210,7 +211,7 @@ export default function NewsPage() {
           <div className="flex flex-col items-center justify-center py-32 gap-4">
             <Loader2 size={28} className="animate-spin text-gray-300" />
             <span className="text-sm text-[var(--text-dim)]">
-              Fetching 26 feeds...
+              Fetching fresh feeds...
             </span>
           </div>
         ) : error ? (
