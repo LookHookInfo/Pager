@@ -2,6 +2,7 @@
 
 import { Share2, Twitter, Send, Copy, Check, AlertCircle, Loader2, RefreshCw, Facebook, Instagram } from "lucide-react";
 import { useState } from "react";
+import { TWEET_LIMIT, tweetWeightedLength } from "@/lib/tweet-entities";
 
 interface PostActionsProps {
   title: string;
@@ -34,7 +35,8 @@ function capitalize(w: string): string {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
-const SPONSOR_LINE = "Our sponsor is $HASH 0xA9B631ABcc4fd0bc766d7C0C8fCbf866e2bB0445 from Mining Hash 🚀";
+const SPONSOR_LINE = "Mining $Hash🚀 https://dex.coinmarketcap.com/token/base/0xa9b631abcc4fd0bc766d7c0c8fcbf866e2bb0445";
+const LINK_LINE_PATTERN = /\n\n(?:Continue reading:|🔗:)[^\n]*/g;
 
 /**
  * Хештеги по теме статьи — fallback на клиенте, когда AI-генерация твита
@@ -85,11 +87,14 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
   };
 
   const cleanContent = decodeHtml(content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim());
-  const shortDescription = cleanContent.length > 80
-    ? cleanContent.slice(0, 80).trim() + "..."
-    : cleanContent;
-
-  const topicTagsLine = buildTopicHashtags(title, cleanContent).join(" ");
+  const topicTags = buildTopicHashtags(title, cleanContent).slice(0, 4);
+  const topicTagsLine = topicTags.join(" ");
+  const fallbackRoom = Math.max(60, 150 - topicTagsLine.length - 1);
+  const fallbackSource = cleanContent || title;
+  const shortDescription = fallbackSource.length > fallbackRoom
+    ? fallbackSource.slice(0, fallbackRoom).trimEnd() + "…"
+    : fallbackSource;
+  const fallbackBody = `${shortDescription} ${topicTagsLine}`.trim();
 
   const getShareUrl = () => {
     if (typeof window === "undefined") return "";
@@ -121,7 +126,7 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
   };
 
   const getFallbackTweet = () => {
-    return `${title}\n\n${shortDescription}\n\nContinue reading: ${getShareUrl()}\n\n${topicTagsLine}\n\n${SPONSOR_LINE}`;
+    return `${fallbackBody}\n\n🔗: ${getShareUrl()}\n\n${SPONSOR_LINE}`;
   };
 
   const copyTextToClipboard = async (text: string) => {
@@ -178,8 +183,8 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
     const instaWindow = isNativeShare ? null : window.open("https://www.instagram.com/", "_blank");
 
     const tweet = generatedTweet || (await generateTweet());
-    const body = (tweet || `${shortDescription}\n\n${topicTagsLine}`)
-      .replace(/\n\nContinue reading:[^\n]*/g, "")
+    const body = (tweet || fallbackBody)
+      .replace(LINK_LINE_PATTERN, "")
       .trim();
     const caption = `${title}\n\n${body}\n\nRead full article on Pager:\n${url}`;
     await copyTextToClipboard(caption);
@@ -221,8 +226,8 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
   const handleFacebookShare = async () => {
     const url = getShareUrl();
     const tweet = generatedTweet || (await generateTweet());
-    const text = (tweet || `${title}\n\n${shortDescription}\n\n${topicTagsLine}`)
-      .replace(/\n\nContinue reading:[^\n]*/g, "")
+    const text = (tweet || `${title}\n\n${fallbackBody}`)
+      .replace(LINK_LINE_PATTERN, "")
       .trim();
 
     await copyTextToClipboard(text);
@@ -249,7 +254,7 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
       icon: <Send size={18} />,
       getUrl: () => {
         const url = getShareUrl();
-        return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`${title}\n\n${shortDescription}\n\n${topicTagsLine}`)}`;
+        return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`${title}\n\n${fallbackBody}`)}`;
       },
       needsAsync: false,
     },
@@ -271,16 +276,14 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
 
   const buildCmcPostText = () => {
     const url = getShareUrl();
-    // The AI tweet already carries its own 5 on-topic hashtags and an inline
-    // "Continue reading" link — reuse them as-is, strip the link, and append a
-    // single Pager URL. Without the AI tweet, use title + description + the
-    // client-built topic hashtags. Either way: ONE link, 3-5 on-topic tags.
+    // The AI tweet already carries its inline hashtags and mentions — reuse
+    // them as-is, strip the link, and append a single Pager URL. Without the
+    // AI tweet, use the inline client-built body. Either way: ONE link.
     const tweet = (generatedTweet || "")
-      .replace(/\n\nContinue reading:[^\n]*/g, "")
+      .replace(LINK_LINE_PATTERN, "")
       .trim();
-    const body = tweet || `${title}\n\n${shortDescription}`;
-    const tags = tweet ? "" : `\n\n${topicTagsLine}`;
-    return `${body}${tags}\n\nRead full article on Pager:\n${url}`;
+    const body = tweet || `${title}\n\n${fallbackBody}`;
+    return `${body}\n\nRead full article on Pager:\n${url}`;
   };
 
   const handleCmcShare = async () => {
@@ -332,8 +335,8 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
                   <p className="text-[10px] font-semibold text-[var(--text-dim)] uppercase tracking-widest mb-1">Generated Tweet</p>
                   <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-line">{generatedTweet}</p>
                   <div className="flex items-center justify-between mt-2">
-                    <span className={`text-[10px] font-semibold ${generatedTweet.length > 280 ? "text-red-500" : "text-green-600"}`}>
-                      {generatedTweet.length}/280
+                    <span className={`text-[10px] font-semibold ${tweetWeightedLength(generatedTweet) > TWEET_LIMIT ? "text-red-500" : "text-green-600"}`}>
+                      {tweetWeightedLength(generatedTweet)}/{TWEET_LIMIT}
                     </span>
                     <button
                       onClick={() => setGeneratedTweet(null)}

@@ -5,6 +5,12 @@ export interface CommunityEntity {
   aliases: string[];
 }
 
+export const TWEET_LIMIT = 280;
+
+const URL_WEIGHT = 23;
+const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s]+/gi;
+const ELLIPSIS = "…";
+
 const COMMUNITIES: CommunityEntity[] = [
   { name: "Bitcoin", handle: "@Bitcoin", tag: "Bitcoin", aliases: ["bitcoin"] },
   { name: "Ethereum", handle: "@ethereum", tag: "Ethereum", aliases: ["ethereum"] },
@@ -51,4 +57,30 @@ export function cleanHashtag(raw: string): string {
   let tag = raw.trim();
   if (!tag.startsWith("#")) tag = `#${tag}`;
   return tag.replace(/[^#\w]/g, "");
+}
+
+export function tweetWeightedLength(text: string): number {
+  return text.replace(URL_PATTERN, "x".repeat(URL_WEIGHT)).length;
+}
+
+export function truncateToTweetWeight(text: string, maxWeight: number): string {
+  if (tweetWeightedLength(text) <= maxWeight) return text;
+
+  const limit = Math.max(0, maxWeight - ELLIPSIS.length);
+  let result = "";
+  for (const part of text.split(/(\s+)/)) {
+    const next = result + part;
+    if (tweetWeightedLength(next) > limit) break;
+    result = next;
+  }
+
+  return result.trimEnd().replace(/[\s,;:.!?—-]+$/, "") + ELLIPSIS;
+}
+
+export function extractHashtags(text: string): string[] {
+  return text.match(/#[\p{L}\p{N}_]+/gu) || [];
+}
+
+export function extractMentions(text: string): string[] {
+  return text.match(/@[A-Za-z0-9_]+/g) || [];
 }
