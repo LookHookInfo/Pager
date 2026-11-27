@@ -34,6 +34,8 @@ function capitalize(w: string): string {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
+const SPONSOR_LINE = "Our sponsor is $HASH 0xA9B631ABcc4fd0bc766d7C0C8fCbf866e2bB0445 from Mining Hash 🚀";
+
 /**
  * Хештеги по теме статьи — fallback на клиенте, когда AI-генерация твита
  * недоступна. Раньше подставлялся глухой набор #Web3 #Base #Hash; теперь теги
@@ -119,7 +121,7 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
   };
 
   const getFallbackTweet = () => {
-    return `${title}\n\n${shortDescription}\n\nContinue reading: ${getShareUrl()}\n\n${topicTagsLine}`;
+    return `${title}\n\n${shortDescription}\n\nContinue reading: ${getShareUrl()}\n\n${topicTagsLine}\n\n${SPONSOR_LINE}`;
   };
 
   const copyTextToClipboard = async (text: string) => {
@@ -330,8 +332,8 @@ export default function PostActions({ title, id, content = "", imageUrl, cmcUser
                   <p className="text-[10px] font-semibold text-[var(--text-dim)] uppercase tracking-widest mb-1">Generated Tweet</p>
                   <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-line">{generatedTweet}</p>
                   <div className="flex items-center justify-between mt-2">
-                    <span className={`text-[10px] font-semibold ${generatedTweet.length > 250 ? "text-red-500" : "text-green-600"}`}>
-                      {generatedTweet.length}/250
+                    <span className={`text-[10px] font-semibold ${generatedTweet.length > 280 ? "text-red-500" : "text-green-600"}`}>
+                      {generatedTweet.length}/280
                     </span>
                     <button
                       onClick={() => setGeneratedTweet(null)}
