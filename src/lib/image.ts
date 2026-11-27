@@ -434,8 +434,17 @@ const SVG_PALETTES: [string, string][] = [
 ];
 
 const ATMOSPHERE_PALETTE_INDEX: Record<string, number> = {
-  "Surrealism": 0, "Pixel Art": 1, "Brick Style": 3, "Anime Style": 4, "Graffiti": 2, "Comics": 5, "GTA Style": 6,
-  "Origami": 7, "Minecraft": 8, "Yarn Style": 9,
+  "Surrealism": 0, surrealism: 0,
+  "Pixel Art": 1, pixel_art: 1,
+  "Brick Style": 3, brick: 3,
+  "Anime Style": 4, anime: 4,
+  "Graffiti": 2, graffiti: 2,
+  "Comics": 5, comics: 5,
+  "GTA Style": 6, gta: 6,
+  "Origami": 7, origami: 7,
+  "Minecraft": 8, minecraft: 8,
+  "Yarn Style": 9, yarn: 9,
+  "Custom Atmosphere": 0, custom: 0,
 };
 
 function escapeXml(value: string): string {

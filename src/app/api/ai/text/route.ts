@@ -6,6 +6,7 @@ import { getSupabaseServer } from "@/lib/supabase";
 import { verifySessionAnyAction } from "@/lib/auth";
 import { finalFormat } from "@/lib/utils";
 import { chatAnyModelJson } from "@/lib/anymodel";
+import { resolveAtmosphere } from "@/lib/atmospheres";
 
 // Model chain (primary + fallbacks) can take up to ~85s worst case while a
 // gemini pool is down, so the function needs more than the default 60s.
@@ -36,6 +37,15 @@ export async function POST(req: Request) {
       .replace(/["`${}]/g, "").trim().slice(0, 100);
     if (!atmosphere) atmosphere = "Surrealism";
 
+    const { cfg: atmosphereCfg } = resolveAtmosphere(atmosphere);
+    const bannerScenes = atmosphereCfg.anti_repeat.scenes.length
+      ? atmosphereCfg.anti_repeat.scenes.join("; ")
+      : `a concrete scene native to ${atmosphere}`;
+    const bannerForbidden = atmosphereCfg.anti_repeat.forbidden
+      .filter(item => item !== "text on image" && item !== "readable text")
+      .slice(0, 12)
+      .join(", ");
+
     const systemPrompt = getCharacterSystemPrompt(mood, activeDna, atmosphere);
     const userPrompt = `
       TASK: Rewrite the following article in the absolute style of ${activeDna.name}.
@@ -55,7 +65,7 @@ export async function POST(req: Request) {
         "title": "Short catchy title in character voice",
         "body": "Rewritten article with HTML tags (<strong>, <em>)",
         "analysis": "Short 2-sentence BTC/Web3 market insight",
-        "banner": "SHORT VISUAL SCENARIO FOR THE BANNER IMAGE. Read the article and write 4-5 flowing sentences that turn it into a concrete, logical, visually actionable scene. Cover ALL of these:\\n1. SUBJECT: The article's core story — name the specific coin, protocol, technology, event, or person.\\n2. BACKGROUND: The physical setting — trading floor, server room, courtroom, mining farm, DeFi vault, government building, city street.\\n3. MASCOT ACTION & GESTURE: Exactly what ${activeDna.name} does and how — pointing at a spiking chart, inspecting smart contract code on a screen, guarding a vault door, raising hands in triumph, tapping a hologram, reading a contract. Name ONE clear pose.\\n4. EFFECTS: 2-3 visual effects that sell the mood — green/gold sparks for a rally, red alert flashes for a hack, holograms and glowing charts, rain of binary code, confetti, lightning.\\n5. OBJECTS: 3-5 specific real objects visible — Bitcoin coins, trading candlesticks, ASIC rigs, vault door, token logos, documents, servers.\\n\\nRules: the scene must make logical physical sense, have ONE focal point, and immediately communicate what the article is about. ${activeDna.name} is the ONLY character in the scene — no other people, animals, or mascots. Do NOT describe the mascot's clothes or appearance — only what it does and its gesture."
+        "banner": "SHORT VISUAL SCENARIO FOR THE BANNER IMAGE in the selected atmosphere: ${atmosphere}. Read the article and write 4-5 flowing sentences that turn it into a concrete, logical, visually actionable scene inside THAT world. Cover ALL of these: 1. SUBJECT: the article's core story — name the specific coin, protocol, technology, event, or person. 2. BACKGROUND: choose ONLY a setting native to this atmosphere — ${bannerScenes}. Do NOT default to offices, desks, computer screens, trading floors, server rooms, courtrooms, or generic fintech scenes unless this atmosphere explicitly requires them. 3. MASCOT ACTION & GESTURE: exactly what ${activeDna.name} does and how — name ONE clear pose that fits the atmosphere. 4. EFFECTS: 2-3 visual effects that sell the mood and fit this atmosphere. 5. OBJECTS: 3-5 specific objects that belong to this atmosphere and the article topic. ${bannerForbidden ? `Never include: ${bannerForbidden}.` : ""} Rules: the scene must make logical physical sense, have ONE focal point, and immediately communicate what the article is about. ${activeDna.name} is the ONLY character in the scene — no other people, animals, or mascots. Do NOT describe the mascot's clothes or appearance — only what it does and its gesture."
       }
 
       ARTICLE:

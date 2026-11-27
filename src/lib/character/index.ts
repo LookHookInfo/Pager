@@ -1,4 +1,5 @@
 import { MOOD_ATMOSPHERES, MOOD_EXPRESSIONS, MOOD_WRITING_GUIDES } from "@/lib/moods";
+import { buildAtmosphereStyleBlock, buildAtmosphereTextInstruction, getAtmosphereAction, resolveAtmosphere } from "@/lib/atmospheres";
 import { BTC_ANALYSIS_RULES } from "./blocks";
 
 export { getBtcAnalysisBlock, getMiningSponsorBlock } from "./blocks";
@@ -262,47 +263,16 @@ const ATMOSPHERE_TEXT_INSTRUCTIONS: Record<string, string> = {
     "always know the next move. Warm, comforting, stitched with care.",
 };
 
-function getAtmosphereVisual(atmosphere: string, articleConcept?: string): string {
-  const known = ATMOSPHERE_VISUALS[atmosphere];
-  if (known) return known;
-
-  const clean = atmosphere.replace(/["'`]/g, "").trim().slice(0, 80);
-  if (!clean) {
-    return ATMOSPHERE_VISUALS.Surrealism;
-  }
-  return (
-    `RENDER STYLE: Editorial illustration in "${clean}" art style. ` +
-    `The mascot and all scene elements must be rendered entirely in this aesthetic — ` +
-    `character and background unified, nothing out of style. ` +
-    `Textures, patterns, and material rendering native to ${clean}: use the ` +
-    `distinct surfaces, colour relationships, and compositional rules that define ` +
-    `${clean} as a visual art form. Camera and lighting should match how ${clean} is ` +
-    `traditionally composed. Bold saturated colours, rich gradients, crisp edges, ` +
-    `premium editorial finish. The scene should read as if a master of ${clean} ` +
-    `painted it — not a generic illustration with a label.`
-  );
+function getAtmosphereVisual(atmosphere: string): string {
+  const { cfg, customStyle } = resolveAtmosphere(atmosphere);
+  if (cfg.key === "custom" && !customStyle) return ATMOSPHERE_VISUALS.Surrealism;
+  return buildAtmosphereStyleBlock(cfg, { customStyle });
 }
 
 function getAtmosphereTextInstruction(atmosphere: string): string {
-  const known = ATMOSPHERE_TEXT_INSTRUCTIONS[atmosphere];
-  if (known) return known;
-
-  const clean = atmosphere.replace(/["'`]/g, "").trim().slice(0, 60);
-  if (!clean) {
-    return ATMOSPHERE_TEXT_INSTRUCTIONS.Surrealism;
-  }
-  return (
-    `CARICATURE NARRATOR IN "${clean.toUpperCase()}" UNIVERSE: ` +
-    `Write entirely within the "${clean}" world — every metaphor, reference, ` +
-    `and description must feel native to ${clean}. ` +
-    `The narrator lives inside ${clean}: they see the world through its lens, ` +
-    `use its vocabulary, follow its logic. If ${clean} has a visual style, the writing ` +
-    `should PAINT that style — describe textures, colours, sounds, and movements ` +
-    `that belong to ${clean}. Use ${clean}-specific analogies: compare market moves to ` +
-    `${clean} concepts, describe protocols as if they exist inside ${clean}. ` +
-    `Every sentence must carry the DNA of ${clean} — not just mention it, but BE it. ` +
-    `The reader should feel transported into ${clean} from the first word to the last.`
-  );
+  const { cfg, customStyle } = resolveAtmosphere(atmosphere);
+  if (cfg.key === "custom" && !customStyle) return ATMOSPHERE_TEXT_INSTRUCTIONS.Surrealism;
+  return buildAtmosphereTextInstruction(cfg, customStyle);
 }
 
 /**
@@ -347,13 +317,14 @@ function getMascotAppearance(dna: CustomDna): string {
  */
 export function getCharacterVisualPrompt(
   mood: string = "neutral",
-  atmosphere: string = "Cinematic Digital Art",
+  atmosphere: string = "Surrealism",
   activeDna?: CustomDna,
   scene?: string,
   articleTitle?: string,
 ): string {
   const moodKey = mood.toLowerCase();
   const visualMood = MOOD_ATMOSPHERES[moodKey] || MOOD_ATMOSPHERES.neutral;
+  const { cfg: atmosphereCfg } = resolveAtmosphere(atmosphere);
 
   if (!activeDna) throw new Error("DNA Protocol missing.");
 
@@ -371,11 +342,7 @@ export function getCharacterVisualPrompt(
 
   const articleConcept = cleanScene || cleanTitle || "The latest crypto news";
 
-  // GTA STYLE is the only atmosphere that intentionally embeds the headline as
-  // a Vice City title treatment in the image itself. Every other atmosphere
-  // must keep the image free of text; for GTA the headline becomes the on-canvas
-  // title block.
-  const isGta = atmosphere.trim().toLowerCase().startsWith("gta");
+  const showTitle = atmosphereCfg.banner.text_on_image && Boolean(cleanTitle);
 
   return `
     TASK: Create a 16:9 editorial illustration that instantly communicates the CORE MEANING of this article.
@@ -399,19 +366,20 @@ export function getCharacterVisualPrompt(
     - Lighting: ${visualMood}.
 
     [RENDER QUALITY]
-    - High visual impact: bold saturated colours, rich gradients, crisp edges, premium editorial finish.
-    - Dense detail and texture: layered depth, volumetric light, glossy highlights.
-    - Strong composition: cinematic framing, clear focal point on the mascot, dynamic perspective.
-    - No flat areas, no washed-out tones, no empty background.
+    - High visual impact within the selected atmosphere's rendering rules.
+    - Dense detail and texture native to the atmosphere; do not introduce materials the atmosphere forbids.
+    - Strong composition: clear focal point on the mascot, dynamic perspective.
+    - No empty background; every area must belong to the atmosphere.
 
     [RULES]
     1. MEANING FIRST: A viewer must understand the article's topic just by looking.
     2. ATMOSPHERE IS KING: The setting, props, and mood come from the ATMOSPHERE section above. Do NOT default to offices, desks, computer screens, or trading floors unless the atmosphere explicitly includes them.
     3. LOGICAL SCENE: Objects obey gravity, cause and effect visible.
-    4. MASCOT ACTION: ${activeDna.name} participates in the atmosphere's world — not just standing.
-    5. EMOTIONAL CLARITY: Mood and lighting reinforce the article's message.
-    ${isGta
-      ? `6. TITLE TEXT ONLY FOR GTA: Render the headline "${cleanTitle.toUpperCase()}" as the Vice City style title block described in the ART STYLE section. No other text or letters anywhere in the image.`
+     4. MASCOT ACTION: ${activeDna.name} — ${getAtmosphereAction(atmosphere)} — while carrying or referencing something symbolic of the article topic.
+     5. EMOTIONAL CLARITY: Mood and lighting reinforce the article's message.
+
+    ${showTitle
+      ? `6. TITLE TEXT ONLY FOR THIS ATMOSPHERE: Render the headline "${cleanTitle.toUpperCase()}" as the title treatment described in the ART STYLE section. No other text or letters anywhere in the image.`
       : `6. NO TEXT OR LETTERS in the image.`}
 
     ${cleanTitle ? `Article: "${cleanTitle.toUpperCase()}"` : ""}
@@ -424,7 +392,7 @@ export function getCharacterVisualPrompt(
 export function getCharacterSystemPrompt(
   mood: string = "neutral",
   activeDna?: CustomDna,
-  atmosphere: string = "Modern Web3"
+  atmosphere: string = "Surrealism"
 ): string {
   if (!activeDna) throw new Error("Identity Protocol missing.");
 

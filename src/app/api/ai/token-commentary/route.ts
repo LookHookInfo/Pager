@@ -5,6 +5,7 @@ import { verifySessionAnyAction } from "@/lib/auth";
 import { finalFormat } from "@/lib/utils";
 import { getTokenByAddress, getTokenCandles, calculateSMA, calculateRSI } from "@/lib/dexscreener";
 import { chatAnyModelJson } from "@/lib/anymodel";
+import { resolveAtmosphere } from "@/lib/atmospheres";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -25,6 +26,15 @@ export async function POST(req: Request) {
 
     const activeDna = await resolveDna(nftTokenId);
     if (!activeDna) return NextResponse.json({ error: `Mascot DNA not found for token #${nftTokenId}` }, { status: 404 });
+
+    const { cfg: atmosphereCfg } = resolveAtmosphere(atmosphere);
+    const bannerScenes = atmosphereCfg.anti_repeat.scenes.length
+      ? atmosphereCfg.anti_repeat.scenes.join("; ")
+      : `a concrete scene native to ${atmosphere}`;
+    const bannerForbidden = atmosphereCfg.anti_repeat.forbidden
+      .filter(item => item !== "text on image" && item !== "readable text")
+      .slice(0, 12)
+      .join(", ");
 
     const tokenData = await getTokenByAddress(tokenAddress);
     if (!tokenData) return NextResponse.json({ error: "Token not found on DEXScreener" }, { status: 404 });
@@ -113,7 +123,7 @@ OUTPUT FORMAT: STRICT JSON
 {
   "title": "Short catchy analysis title with ${tokenData.symbol}",
   "body": "The analysis with HTML tags (<strong>, <em>, <a href='...'>) — embed links where natural. Every data point must be wrapped in <strong> tags.",
-  "banner_description": "A cinematic digital trading scene featuring the ${tokenData.symbol} token logo/coin prominently in the center, surrounded by holographic price tickers showing $${tokenData.priceUsd < 0.01 ? tokenData.priceUsd.toExponential(2) : tokenData.priceUsd.toFixed(6)}, green or red trading screens, candlestick charts, and financial data visualizations. Style: ${atmosphere}. Mood: ${mood}. Dark premium fintech aesthetic with neon accents."
+  "banner_description": "${activeDna.name} in a ${atmosphere} scene, holding or referencing the ${tokenData.symbol} token symbol/coin. Background: ${bannerScenes}. Add 1-2 atmosphere-native visual effects that reflect ${mood}. ${bannerForbidden ? `Never include: ${bannerForbidden}.` : ""}"
 }
 `;
 
@@ -133,7 +143,7 @@ OUTPUT FORMAT: STRICT JSON
     return NextResponse.json({
       title: finalTitle,
       content: finalBody,
-      banner_description: result.banner_description || `${activeDna.name} analyzing ${tokenData.symbol} trading scene`,
+      banner_description: result.banner_description || `${activeDna.name} in a ${atmosphere} scene with ${tokenData.symbol} token symbol`,
       token_address: tokenData.address,
       token_symbol: tokenData.symbol,
       token: tokenData,

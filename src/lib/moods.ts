@@ -1,3 +1,5 @@
+import { ATMOSPHERE_LABELS } from "@/lib/atmospheres";
+
 export const MOODS = [
   { id: "sarcastic", label: "Sarcastic", icon: "\u{1F5AD}" },
   { id: "bullish", label: "Bullish", icon: "\u{1F680}" },
@@ -9,20 +11,17 @@ export const MOODS = [
   { id: "neutral", label: "Neutral", icon: "\u{1F610}" },
 ];
 
-export const ATMOSPHERE_PRESETS = [
-  "Surrealism", "Pixel Art", "Brick Style", "Anime Style", "Graffiti", "Comics", "GTA Style",
-  "Origami", "Minecraft", "Yarn Style",
-];
+export const ATMOSPHERE_PRESETS = ATMOSPHERE_LABELS;
 
 export const MOOD_ATMOSPHERES: Record<string, string> = {
   happy: "bright vibrant colors, golden hour lighting, celebratory sparks",
   sarcastic: "neon-noir lighting, high contrast shadows, smirk-inducing details",
-  bullish: "green matrix rain elements, rising glowing charts in sky, explosive energy",
-  bearish: "red stormy clouds, raining binary code, somber industrial aesthetic",
+  bullish: "uplifting green highlights, rising light streaks, explosive energy",
+  bearish: "red stormy clouds, falling embers, somber atmospheric haze",
   humorous: "wacky distorted physics, bright pastel palette, slapstick elements",
   negative: "gritty dark grayscale with single red accent, glitch effects, dystopian fog",
-  fomo: "golden frantic atmosphere, flying stock ticker tapes, blurred motion effects, high-speed energetic particles",
-  neutral: "balanced clean lighting, technological atmosphere",
+  fomo: "golden frantic lighting, floating light ribbons, blurred motion effects, high-speed energetic particles",
+  neutral: "balanced clean lighting, atmospheric depth",
 };
 
 export const MOOD_EXPRESSIONS: Record<string, string> = {

@@ -1,0 +1,996 @@
+PAGER: АТМОСФЕРЫ
+
+В коде используются два независимых параметра:
+
+1) atmosphere — визуальный и нарративный «мир» статьи.
+   Пресетов 10, также можно задать свой custom-atmosphere.
+   Влияет на БАННЕР: стиль рендера, палитра, текстуры, камера, предметы, «где и как» показан сюжет.
+   Влияет на ТЕКСТ: словарь, метафоры, стиль рассказа, логика мира рассказчика.
+
+2) mood — эмоциональный окрас.
+   Значений 8: sarcastic, bullish, bearish, humorous, negative, fomo, happy, neutral.
+   Влияет на БАННЕР: освещение, эффекты, выражение лица и поза маскота.
+   Влияет на ТЕКСТ: тон каждого абзаца, острота и ритм.
+
+Поток: /write передаёт mood + atmosphere в /api/ai/text, затем в /api/ai/banner.
+Сюжет сцены приходит из banner_description, а atmosphere определяет, как этот сюжет нарисовать.
+При конфликте атмосфера «побеждает» в сцене/стиле, mood задаёт эмоцию и тон.
+
+АТМОСФЕРЫ
+
+Surrealism
+  Баннер: плавящиеся формы, кислотные цвета, невозможная перспектива, петляющие лестницы.
+  Текст: бредовой мультяшный рассказчик, реальность ломается через метафоры.
+
+Pixel Art
+  Баннер: 16-bit сетка, дитеринг, CRT-сканлайны, чёткие спрайты и чёрные контуры.
+  Текст: ретро-гейм рассказчик, короткие фразы, описание конкретного «кадра».
+
+Brick Style
+  Баннер: LEGO-подобные блоки, видимые шпильки, глянец, модульность, яркие основные цвета.
+  Текст: всё «собирается» из блоков, звуки CLICK, инженерные и blueprint-метафоры.
+
+Anime Style
+  Баннер: яркий cel-shading, 1–2 манга-панели, speed lines, драматичный нижний ракурс, день.
+  Текст: максимум драмы, ALL CAPS, power-up, «финальный босс», сверхэмоции.
+
+Graffiti
+  Баннер: стенная граффити-роспись, спрей, потёки, старые теги, грубый бетон.
+  Текст: уличный дерзкий тон, метафоры краски и тегов, edgy-энергия.
+
+Comics
+  Баннер: 3–5 панелей, халфтон, толстые контуры, impact-слова CRASH/BOOM/ZAP.
+  Текст: панельный сторителлинг, звуковые эффекты, крупные планы, cliffhangers.
+
+GTA Style
+  Баннер: Vice City loading screen, неон, пальмы, мускул-кары, teal-orange grading.
+  Единственная атмосфера, добавляющая заголовок статьи прямо на изображение.
+  Текст: циничный «владелец ночного клуба», миссии, wanted stars, сирены, пальмы и неон.
+
+Origami
+  Баннер: сложенная бумага, чёткие сгибы, пастельные тона, спокойный студийный свет.
+  Текст: медитативный мастер, метафоры FOLD и CREASE, точность и терпение.
+
+Minecraft
+  Баннер: воксельные кубы, жёсткая сетка, земные цвета, кубические облака.
+  Текст: выживальщик-инженер: mine, craft, stack, inventory, «не копай вниз».
+
+Yarn Style
+  Баннер: вязаные петли, вышивка, тёплые шерстяные тона, уютный golden hour.
+  Текст: уютная «бабушка-вязальщица»: stitch, unravel, purl, мягкие домашние метафоры.
+
+CUSTOM ATMOSPHERE
+  Если задано своё значение, используется generic prompt: editorial illustration в заданном стиле,
+  единый стиль для маскота и фона, насыщенные цвета, богатые градиенты, premium finish.
+  Для текста — рассказчик «живёт» в этом мире и использует его словарь и логику.
+
+НАСТРОЕНИЯ (MOOD)
+
+sarcastic — сарказм и ирония; баннер: neon-noir, прищур и усмешка.
+bullish — ракеты, ALL CAPS, оптимизм; баннер: зелёный matrix rain, растущие графики.
+bearish — осторожный пессимизм и риски; баннер: красные грозовые облака, дождь из binary-кода.
+  Примечание: выражение в коде сейчас необычное — санки и счастливая улыбка.
+humorous — комедия прежде всего; баннер: кривая физика, пастель, язык наружу.
+negative — мрачный dystopia; баннер: grayscale + красный акцент, глитч, сердитый взгляд.
+fomo — срочность и «последний шанс»; баннер: золотой хаос, тикеры, тревожные глаза.
+happy — тепло и праздник; баннер: golden hour, искры, широкая улыбка.
+neutral — спокойный Bloomberg-аналитик, две стороны вопроса; баннер: чистый свет, спокойное лицо.
+
+ИСТОЧНИКИ
+
+src/lib/moods.ts
+src/lib/character/index.ts
+src/app/api/ai/text/route.ts
+src/app/api/ai/banner/route.ts
+src/app/write/page.tsx
+
+
+Моя версия атмосфер. 
+
+// src/lib/atmospheres.ts
+
+export type AtmosphereKey =
+  | "surrealism"
+  | "pixel_art"
+  | "brick"
+  | "anime"
+  | "graffiti"
+  | "comics"
+  | "gta"
+  | "origami"
+  | "minecraft"
+  | "yarn"
+  | "custom";
+
+export interface AtmosphereConfig {
+  key: AtmosphereKey;
+  label: string;
+
+  // БАННЕР
+  banner: {
+    render_style: string;        // как нарисовано
+    palette: string;             // цвета
+    texture: string;             // материалы/поверхности
+    lighting_base: string;       // базовый свет (mood его перекрашивает)
+    camera: string[];            // пул ракурсов (рандомизация)
+    composition: string;         // правило компоновки
+    props_pool: string[];        // пул элементов (анти-повтор)
+    text_on_image: boolean;      // добавлять ли заголовок статьи
+    extra_rules: string[];       // уникальные правила атмосферы
+  };
+
+  // АНТИ-ПОВТОР
+  anti_repeat: {
+    scenes: string[];            // пул сцен
+    actions: string[];           // пул действий маскота
+    forbidden: string[];         // чего не должно быть
+  };
+
+  // ТЕКСТ (словарь для /api/ai/text)
+  text: {
+    narrator: string;
+    vocabulary: string[];
+    metaphors: string[];
+    rhythm: string;
+  };
+}
+
+// ============================================================
+// 1. SURREALISM — Rick-and-Morty-like, без IP
+// ============================================================
+const surrealism: AtmosphereConfig = {
+  key: "surrealism",
+  label: "Surrealism",
+  banner: {
+    render_style:
+      "2D cartoon animation, thin slightly wobbling dark outline (not pure black), " +
+      "flat color fill with max 2-tone cel shading, rounded rubbery shapes, " +
+      "oversized round eyes with small pupils and nervous eyelids",
+    palette:
+      "desaturated acid palette: swamp green, purple, teal, mustard, dusty pink — muted, not neon",
+    texture:
+      "flattened dreamlike everyday background: warped doorways, melting furniture, impossible geometry, soft clouds",
+    lighting_base: "even cartoon lighting, almost no deep shadows",
+    camera: [
+      "wide angle with slight edge distortion",
+      "fisheye close-up of mascot",
+      "isometric view of the scene",
+      "panorama with warped horizon",
+      "low angle looking up at mascot",
+    ],
+    composition:
+      "mascot is the only character in frame, centered or slightly off-center, " +
+      "background is detailed but flattened",
+    props_pool: [
+      "melting clocks",
+      "floating doors",
+      "impossible cube",
+      "mirror portal",
+      "giant eye lamp",
+      "levitating furniture",
+      "cut horizon line",
+      "liquid ground",
+      "upside-down room",
+      "endless corridor",
+      "flying fish",
+      "double sun",
+      "floating mirror shards",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "vary composition every generation",
+      "do not repeat props from previous banners",
+      "no staircases unless explicitly in scene description",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "alien landscape with strange plants and colorful soil",
+      "messy garage lab with wires and gadgets",
+      "suburban street with wrong cartoon proportions",
+      "simple gradient background with distant small portal",
+      "abstract floating geometric space",
+    ],
+    actions: [
+      "mascot staring blankly at a floating object",
+      "mascot holding a glitching gadget",
+      "mascot walking through a portal",
+      "mascot sitting on an impossible cube",
+      "mascot pointing at something off-screen",
+    ],
+    forbidden: [
+      "recognizable characters from any animated series",
+      "logos or brand marks",
+      "text on image",
+      "realistic anatomy",
+      "skin texture",
+      "photorealism",
+      "3D render",
+      "gradients",
+      "heavy shading",
+      "anime style",
+      "repeated staircase composition",
+      "servers",
+      "server racks",
+      "computer monitors",
+      "television sets",
+      "office desks",
+      "trading floors",
+    ],
+  },
+  text: {
+    narrator: "бредовой мультяшный рассказчик, реальность ломается через метафоры",
+    vocabulary: ["портал", "измерение", "глюк", "лаборатория", "абсурд", "параллельно"],
+    metaphors: ["реальность как сломанный телевизор", "вселенная как гаражный эксперимент"],
+    rhythm: "рваный, с неожиданными поворотами и панчлайнами",
+  },
+};
+
+// ============================================================
+// 2. PIXEL ART — Sega Genesis side-scroller
+// ============================================================
+const pixelArt: AtmosphereConfig = {
+  key: "pixel_art",
+  label: "Pixel Art",
+  banner: {
+    render_style:
+      "16-bit pixel art sprite, crisp pixel edges, no anti-aliasing, " +
+      "limited palette of 16-32 colors, black outlines around sprites, " +
+      "parallax scrolling background with 2-3 depth layers",
+    palette:
+      "Sega Genesis palette: saturated primaries + 2-3 accent colors, " +
+      "dithered gradients, CRT scanlines overlay",
+    texture:
+      "pixel dithering, visible scanlines, chunky sprite pixels",
+    lighting_base: "flat sprite lighting with 1-2 highlight pixels",
+    camera: [
+      "side-scrolling side view, mascot in profile or three-quarter",
+      "side view with mascot on platform edge",
+      "side view with mascot mid-jump",
+      "side view facing a boss silhouette",
+    ],
+    composition:
+      "mascot sprite occupies 30-40% of frame, clear silhouette, " +
+      "parallax layers behind: far skyline, mid objects, near details",
+    props_pool: [
+      "floating platform",
+      "coin pickup",
+      "checkpoint post",
+      "spring pad",
+      "ring of collectibles",
+      "boss silhouette in background",
+      "power-up capsule",
+      "spike trap",
+      "moving platform",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "always side view, never top-down or isometric",
+      "mascot must read as a game sprite, not a character illustration",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "green zone: jungle, grass, waterfalls",
+      "industrial zone: pipes, metal, factory",
+      "night city zone: neon, asphalt, rooftops",
+      "cave zone: rocks, crystals, underground",
+      "water zone: pier, sea, boats",
+    ],
+    actions: [
+      "mascot running right",
+      "mascot jumping over a gap",
+      "mascot collecting a pickup",
+      "mascot facing a boss",
+      "mascot standing on a platform edge",
+    ],
+    forbidden: [
+      "top-down view",
+      "isometric view",
+      "3D render",
+      "anti-aliased edges",
+      "photorealism",
+      "text on image",
+      "smooth gradients",
+    ],
+  },
+  text: {
+    narrator: "ретро-гейм рассказчик, короткие фразы, описание конкретного «кадра»",
+    vocabulary: ["уровень", "спрайт", "чекпоинт", "босс", "палитра", "пиксель"],
+    metaphors: ["жизнь как платформер", "препятствие как уровень"],
+    rhythm: "короткие рубленые фразы, как титры игры",
+  },
+};
+
+// ============================================================
+// 3. BRICK STYLE — LEGO-like
+// ============================================================
+const brick: AtmosphereConfig = {
+  key: "brick",
+  label: "Brick Style",
+  banner: {
+    render_style:
+      "LEGO-like modular bricks, visible studs on floor and walls only, " +
+      "glossy plastic surface, bright primary colors, isometric or 3/4 view",
+    palette:
+      "LEGO primaries: red, yellow, blue, green + one accent (orange or purple) for mascot",
+    texture:
+      "glossy plastic, visible studs, modular block edges, no studs on sky/background",
+    lighting_base: "studio lighting with soft highlights on plastic",
+    camera: [
+      "isometric 3/4 view",
+      "low 3/4 angle",
+      "top-down isometric",
+    ],
+    composition:
+      "part of scene fully built, part still 'flying in' as loose bricks or ghost outline, " +
+      "mascot as minifigure-proportioned character",
+    props_pool: [
+      "loose flying bricks",
+      "ghost outline of next step",
+      "instruction manual page",
+      "minifigure accessory",
+      "partially built wall",
+      "crane lifting a brick",
+      "separator tool",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "mascot must have minifigure proportions: cylinder head, trapezoid body, claw hands",
+      "show build stage: early frame / half built / almost done",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "construction site with crane",
+      "city street built from bricks",
+      "spaceship hangar",
+      "castle courtyard",
+      "underwater scene",
+    ],
+    actions: [
+      "mascot placing a brick",
+      "mascot holding a loose brick",
+      "mascot standing on a half-built wall",
+      "mascot looking at instructions",
+      "mascot riding a brick crane",
+    ],
+    forbidden: [
+      "realistic plastic texture",
+      "text on image",
+      "studs on sky or background",
+      "photorealism",
+      "non-modular shapes",
+    ],
+  },
+  text: {
+    narrator: "всё «собирается» из блоков, звуки CLICK, инженерные и blueprint-метафоры",
+    vocabulary: ["блок", "шпилька", "сборка", "инструкция", "модуль", "CLICK"],
+    metaphors: ["идея как конструктор", "проблема как недостающая деталь"],
+    rhythm: "щелчки, короткие шаги сборки",
+  },
+};
+
+// ============================================================
+// 4. ANIME STYLE — 2 panels
+// ============================================================
+const anime: AtmosphereConfig = {
+  key: "anime",
+  label: "Anime Style",
+  banner: {
+    render_style:
+      "bright cel-shading, 2 manga panels of different sizes, speed lines, " +
+      "radiating focus lines, dramatic low angle, daytime",
+    palette:
+      "vivid anime palette: saturated sky blue, warm skin, bright accents, high contrast",
+    texture:
+      "smooth cel surfaces, clean line art, halftone only in panel 2",
+    lighting_base: "bright daylight with strong rim light",
+    camera: [
+      "panel 1: extreme close-up of mascot face",
+      "panel 1: close-up with radiating focus lines",
+      "panel 2: medium shot of scene",
+      "panel 2: wide shot of key object",
+    ],
+    composition:
+      "panel 1 (60-65% frame): mascot close-up with anime burst effect; " +
+      "panel 2 (35-40%): story scene from banner_description",
+    props_pool: [
+      "speed lines",
+      "radiating focus lines",
+      "glow around contour",
+      "impact star",
+      "floating sparkles",
+      "dramatic shadow",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "panel 1 is always the emotional peak (power-up moment)",
+      "panel 2 is always context (what is happening)",
+      "two panels only, different sizes",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "dialogue scene",
+      "action scene",
+      "landscape scene",
+      "object-focused scene",
+    ],
+    actions: [
+      "mascot with determined rage",
+      "mascot surprised",
+      "mascot focused",
+      "mascot smirking",
+    ],
+    forbidden: [
+      "more than 2 panels",
+      "equal panel sizes",
+      "text on image",
+      "3D render",
+      "realistic anatomy",
+      "western cartoon style",
+    ],
+  },
+  text: {
+    narrator: "максимум драмы, ALL CAPS, power-up, «финальный босс», сверхэмоции",
+    vocabulary: ["сила", "пробуждение", "финальный босс", "удар", "предел", "рывок"],
+    metaphors: ["момент как аниме-битва", "решение как power-up"],
+    rhythm: "нарастание, пауза, взрыв",
+  },
+};
+
+// ============================================================
+// 5. GRAFFITI — городской двор
+// ============================================================
+const graffiti: AtmosphereConfig = {
+  key: "graffiti",
+  label: "Graffiti",
+  banner: {
+    render_style:
+      "wall graffiti mural, spray paint, drips, old tags, rough concrete, " +
+      "stencil and wildstyle elements, urban courtyard atmosphere",
+    palette:
+      "spray paint palette: bold primaries + black outline + one metallic accent, " +
+      "weathered by sun and rain",
+    texture:
+      "rough concrete, peeling paint, rust, puddles, spray drips",
+    lighting_base: "overcast morning or evening streetlight",
+    camera: [
+      "frontal view of the wall",
+      "slight low angle facing the wall",
+      "3/4 view of courtyard with wall in background",
+    ],
+    composition:
+      "mascot stands in front of or interacts with the graffiti wall, " +
+      "courtyard details frame the scene",
+    props_pool: [
+      "spray cans on ground",
+      "old tags",
+      "rusty pipes",
+      "trash bins",
+      "puddles",
+      "metal gates",
+      "garage doors",
+      "street lamp",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "wall type must vary: concrete / brick / metal gates / garage doors",
+      "time of day must vary: day / dusk / night with lamp",
+      "no readable words, only abstract graffiti shapes",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "dead-end concrete wall in a courtyard",
+      "brick wall with old tags",
+      "metal gates covered in paint",
+      "garage doors with wildstyle piece",
+    ],
+    actions: [
+      "mascot spraying a wall",
+      "mascot standing in front of a piece",
+      "mascot looking at old tags",
+      "mascot holding a spray can",
+    ],
+    forbidden: [
+      "readable text",
+      "brand logos",
+      "gallery/studio setting",
+      "photorealism",
+      "clean walls",
+    ],
+  },
+  text: {
+    narrator: "уличный дерзкий тон, метафоры краски и тегов, edgy-энергия",
+    vocabulary: ["стена", "тег", "спрей", "двор", "бетон", "потёк"],
+    metaphors: ["идея как граффити на стене", "мнение как тег"],
+    rhythm: "рваный, дерзкий, короткие выпады",
+  },
+};
+
+// ============================================================
+// 6. COMICS — 4-5 panels
+// ============================================================
+const comics: AtmosphereConfig = {
+  key: "comics",
+  label: "Comics",
+  banner: {
+    render_style:
+      "comic book panels, 4-5 panels, halftone dots, thick black outlines, " +
+      "impact words CRASH/BOOM/ZAP, different shot type per panel",
+    palette:
+      "comic palette: bold primaries, high contrast, halftone shading",
+    texture:
+      "halftone dots, thick ink outlines, paper grain",
+    lighting_base: "dramatic comic lighting with hard shadows",
+    camera: [
+      "panel 1: establishing wide shot",
+      "panel 2: extreme close-up of eyes",
+      "panel 2: close-up of key object",
+      "panel 3: action shot from below",
+      "panel 3: action shot from above",
+      "panel 4: reaction shot",
+      "panel 5: final beat",
+    ],
+    composition:
+      "4-5 panels, each with a distinct function: establishing / close-up / action / reaction / final beat",
+    props_pool: [
+      "impact word CRASH",
+      "impact word BOOM",
+      "impact word ZAP",
+      "impact word WHOOSH",
+      "impact word THUD",
+      "speed lines",
+      "speech bubble (empty)",
+      "thought bubble (empty)",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "panel order 2-4 can be shuffled for uniqueness",
+      "impact word must not repeat in consecutive banners",
+      "no readable dialogue, only empty bubbles",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "street chase",
+      "rooftop confrontation",
+      "lab discovery",
+      "market chaos",
+      "underground tunnel",
+    ],
+    actions: [
+      "mascot running",
+      "mascot grabbing an object",
+      "mascot looking shocked",
+      "mascot punching",
+      "mascot hiding",
+    ],
+    forbidden: [
+      "more than 5 panels",
+      "fewer than 4 panels",
+      "readable dialogue",
+      "photorealism",
+      "3D render",
+      "same shot type in all panels",
+    ],
+  },
+  text: {
+    narrator: "панельный сторителлинг, звуковые эффекты, крупные планы, cliffhangers",
+    vocabulary: ["панель", "кадр", "удар", "CRASH", "BOOM", "ZAP"],
+    metaphors: ["история как комикс", "момент как панель"],
+    rhythm: "клиффхэнгер в конце каждой панели",
+  },
+};
+
+// ============================================================
+// 7. GTA STYLE — Vice City + кража/погоня
+// ============================================================
+const gta: AtmosphereConfig = {
+  key: "gta",
+  label: "GTA Style",
+  banner: {
+    render_style:
+      "Vice City loading screen, neon, palm trees, muscle cars, teal-orange grading, " +
+      "art-deco hotels, beach, ocean",
+    palette:
+      "teal-orange grading: sunset orange, hot pink, turquoise, neon accents",
+    texture:
+      "smooth neon-lit surfaces, palm silhouettes, ocean reflections",
+    lighting_base: "sunset golden hour with neon accents",
+    camera: [
+      "dynamic low angle",
+      "rear-view mirror shot (chase in mirror)",
+      "wide beach panorama",
+      "bank interior shot",
+    ],
+    composition:
+      "mascot in the middle of a heist or chase, title text on image allowed",
+    props_pool: [
+      "stacks of cash",
+      "gold bars",
+      "open safe",
+      "diamond in hand",
+      "police car in mirror",
+      "helicopter with spotlight",
+      "roadblock in distance",
+      "muscle car",
+      "speedboat",
+      "palm trees",
+      "neon sign (no readable text)",
+      "swimsuit",
+      "pastel suit",
+      "sunglasses",
+    ],
+    text_on_image: true, // единственная атмосфера с заголовком на изображении
+    extra_rules: [
+      "heist stage must vary: plan / theft / escape / chase / aftermath",
+      "only this atmosphere adds article title on image",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "in front of a bank",
+      "inside a bank vault",
+      "escape in a muscle car",
+      "speedboat chase",
+      "aftermath on the beach with money",
+    ],
+    actions: [
+      "mascot driving",
+      "mascot running with a bag",
+      "mascot holding cash",
+      "mascot looking in rear-view mirror",
+      "mascot on the beach with money",
+    ],
+    forbidden: [
+      "readable brand logos",
+      "real celebrity likeness",
+      "photorealism",
+      "text on image other than article title",
+    ],
+  },
+  text: {
+    narrator: "циничный «владелец ночного клуба», миссии, wanted stars, сирены, пальмы и неон",
+    vocabulary: ["миссия", "wanted", "сирена", "погоня", "сейф", "пальмы"],
+    metaphors: ["сделка как миссия", "риск как погоня"],
+    rhythm: "циничный, короткий, с панчлайном",
+  },
+};
+
+// ============================================================
+// 8. ORIGAMI — сгибы + маркеры + тату
+// ============================================================
+const origami: AtmosphereConfig = {
+  key: "origami",
+  label: "Origami",
+  banner: {
+    render_style:
+      "folded paper, sharp creases, pastel tones, calm studio light, " +
+      "visible paper fibers, marker lines and tattoo-like outlines on folded surfaces",
+    palette:
+      "pastel base + one accent: gold / indigo / coral / mint",
+    texture:
+      "visible paper fibers, sharp creases, marker strokes, thin tattoo lines",
+    lighting_base: "soft studio lighting from above",
+    camera: [
+      "top-down studio shot",
+      "3/4 studio shot",
+      "side profile of folded mascot",
+    ],
+    composition:
+      "mascot as folded paper form, 1-2 marker elements on mascot, 1 on background",
+    props_pool: [
+      "geometric marker pattern",
+      "star tattoo line",
+      "wave tattoo line",
+      "eye tattoo line",
+      "folded paper crane",
+      "crease diagram",
+      "paper texture swatch",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "accent color must vary: gold / indigo / coral / mint",
+      "pattern type must vary: geometry / stars / waves / eye",
+      "do not overload: max 2 marker elements on mascot",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "empty studio table",
+      "paper landscape with folded hills",
+      "folded city skyline",
+      "single spotlight on paper",
+    ],
+    actions: [
+      "mascot mid-fold",
+      "mascot fully folded",
+      "mascot unfolding",
+      "mascot holding a paper crane",
+    ],
+    forbidden: [
+      "photorealism",
+      "text on image",
+      "too many colors",
+      "wrinkled or torn paper",
+      "3D render",
+    ],
+  },
+  text: {
+    narrator: "медитативный мастер, метафоры FOLD и CREASE, точность и терпение",
+    vocabulary: ["сгиб", "CREASE", "FOLD", "точность", "терпение", "лист"],
+    metaphors: ["идея как сгиб", "решение как складка"],
+    rhythm: "медленный, точный, спокойный",
+  },
+};
+
+// ============================================================
+// 9. MINECRAFT — воксели
+// ============================================================
+const minecraft: AtmosphereConfig = {
+  key: "minecraft",
+  label: "Minecraft",
+  banner: {
+    render_style:
+      "voxel cubes, hard grid, earthy colors, cubic clouds, " +
+      "16x16 pixel textures per cube face, no smoothing, baked lighting",
+    palette:
+      "earthy palette: grass green, dirt brown, stone gray, lava orange, sky blue",
+    texture:
+      "16x16 pixel textures, no anti-aliasing, blocky edges",
+    lighting_base: "baked lighting with hard shadows, source: torch / lava / sun",
+    camera: [
+      "isometric 3/4 view",
+      "first-person-ish wide view",
+      "side view of a build",
+    ],
+    composition:
+      "mascot as a player skin: cubic head, rectangular body, block arms",
+    props_pool: [
+      "torch on wall",
+      "placed blocks",
+      "cobblestone stairs",
+      "chest",
+      "crafting table",
+      "furnace",
+      "lava pool",
+      "portal frame",
+      "cubic clouds",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "world layer must vary: surface / underground / Nether / End",
+      "time of day must vary: day / night with torches / sunset",
+      "mascot must be cubic, adapted to voxel proportions",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "surface: grass, trees, hills",
+      "underground: stone, ore, lava",
+      "Nether: netherrack, lava, portals",
+      "End: end stone, void, portals",
+    ],
+    actions: [
+      "mascot mining",
+      "mascot building",
+      "mascot exploring a cave",
+      "mascot fighting a mob",
+      "mascot at a crafting table",
+    ],
+    forbidden: [
+      "smooth surfaces",
+      "photorealism",
+      "text on image",
+      "non-cubic shapes",
+      "realistic anatomy",
+    ],
+  },
+  text: {
+    narrator: "выживальщик-инженер: mine, craft, stack, inventory, «не копай вниз»",
+    vocabulary: ["mine", "craft", "stack", "inventory", "блок", "кирка"],
+    metaphors: ["задача как крафт", "риск как копать вниз"],
+    rhythm: "размеренный, пошаговый",
+  },
+};
+
+// ============================================================
+// 10. YARN STYLE — вязание
+// ============================================================
+const yarn: AtmosphereConfig = {
+  key: "yarn",
+  label: "Yarn Style",
+  banner: {
+    render_style:
+      "knitted loops, embroidery, warm wool tones, cozy golden hour, " +
+      "chunky knit texture with visible individual stitches",
+    palette:
+      "warm wool tones: mustard, terracotta, cream, olive + one bright accent (crimson / teal)",
+    texture:
+      "visible knit and purl stitches, wool fibers, unraveling threads",
+    lighting_base: "golden hour with soft shadows, homey evening light",
+    camera: [
+      "cozy medium shot",
+      "close-up of knit texture",
+      "wide shot of cozy room",
+    ],
+    composition:
+      "mascot as knitted form, part of scene unraveled, cozy room props frame the scene",
+    props_pool: [
+      "ball of yarn",
+      "knitting needles",
+      "tea cup",
+      "blanket",
+      "rocking chair",
+      "unraveling thread",
+      "stitch marker",
+    ],
+    text_on_image: false,
+    extra_rules: [
+      "unravel degree must vary: all intact / one thread pulling / part unraveled",
+      "anchor prop must vary: yarn ball / needles / cup / blanket",
+    ],
+  },
+  anti_repeat: {
+    scenes: [
+      "cozy living room",
+      "armchair by the window",
+      "craft table with yarn",
+      "fireplace corner",
+    ],
+    actions: [
+      "mascot knitting",
+      "mascot holding a yarn ball",
+      "mascot unraveling",
+      "mascot wrapped in a blanket",
+    ],
+    forbidden: [
+      "photorealism",
+      "text on image",
+      "cold colors as dominant",
+      "3D render",
+      "smooth surfaces",
+    ],
+  },
+  text: {
+    narrator: "уютная «бабушка-вязальщица»: stitch, unravel, purl, мягкие домашние метафоры",
+    vocabulary: ["stitch", "unravel", "purl", "петля", "клубок", "плед"],
+    metaphors: ["история как вязка", "проблема как распущенная петля"],
+    rhythm: "мягкий, неспешный, уютный",
+  },
+};
+
+// ============================================================
+// 11. CUSTOM
+// ============================================================
+const custom: AtmosphereConfig = {
+  key: "custom",
+  label: "Custom Atmosphere",
+  banner: {
+    render_style:
+      "editorial illustration in the requested custom style, " +
+      "unified style for mascot and background, saturated colors, rich gradients, premium finish",
+    palette: "custom, user-defined",
+    texture: "custom, user-defined",
+    lighting_base: "custom, user-defined",
+    camera: ["user-defined"],
+    composition: "unified style for mascot and background",
+    props_pool: [],
+    text_on_image: false,
+    extra_rules: ["all fields come from user input"],
+  },
+  anti_repeat: {
+    scenes: [],
+    actions: [],
+    forbidden: ["photorealism unless requested"],
+  },
+  text: {
+    narrator: "рассказчик «живёт» в этом мире и использует его словарь и логику",
+    vocabulary: [],
+    metaphors: [],
+    rhythm: "custom",
+  },
+};
+
+// ============================================================
+// ЭКСПОРТ
+// ============================================================
+export const ATMOSPHERES: Record<AtmosphereKey, AtmosphereConfig> = {
+  surrealism,
+  pixel_art: pixelArt,
+  brick,
+  anime,
+  graffiti,
+  comics,
+  gta,
+  origami,
+  minecraft,
+  yarn,
+  custom,
+};
+
+export const ATMOSPHERE_KEYS = Object.keys(ATMOSPHERES) as AtmosphereKey[];
+
+// ============================================================
+// ГЕНЕРАТОР ПРОМПТА ДЛЯ БАННЕРА
+// ============================================================
+export interface BannerPromptInput {
+  atmosphere: AtmosphereKey;
+  sceneDescription: string;     // из banner_description
+  usedProps?: string[];         // история использованных пропсов
+  usedScenes?: string[];        // история использованных сцен
+  usedImpactWords?: string[];   // для comics
+  customStyle?: string;         // для custom
+}
+
+export function buildBannerPrompt(input: BannerPromptInput): string {
+  const cfg = ATMOSPHERES[input.atmosphere];
+  if (!cfg) throw new Error(`Unknown atmosphere: ${input.atmosphere}`);
+
+  const pick = <T,>(pool: T[], used: T[] = []): T | undefined => {
+    const available = pool.filter((p) => !used.includes(p));
+    const source = available.length > 0 ? available : pool;
+    return source[Math.floor(Math.random() * source.length)];
+  };
+
+  const usedProps = input.usedProps ?? [];
+  const usedScenes = input.usedScenes ?? [];
+  const usedImpact = input.usedImpactWords ?? [];
+
+  // сцена: приоритет — banner_description, иначе случайная из пула
+  const scene =
+    input.sceneDescription ||
+    pick(cfg.anti_repeat.scenes, usedScenes) ||
+    "scene from article";
+
+  // 1-2 пропса, не повторяя использованные
+  const propCount = Math.random() < 0.7 ? 1 : 2;
+  const props: string[] = [];
+  for (let i = 0; i < propCount; i++) {
+    const p = pick(cfg.banner.props_pool, [...usedProps, ...props]);
+    if (p) props.push(p);
+  }
+
+  const camera = pick(cfg.banner.camera) ?? "default camera";
+  const action = pick(cfg.anti_repeat.actions) ?? "mascot in scene";
+
+  const impactWord =
+    input.atmosphere === "comics"
+      ? pick(
+          cfg.banner.props_pool.filter((p) => p.startsWith("impact word")),
+          usedImpact,
+        )
+      : undefined;
+
+  const parts: string[] = [
+    `Atmosphere: ${cfg.label}`,
+    `Render style: ${cfg.banner.render_style}`,
+    `Palette: ${cfg.banner.palette}`,
+    `Texture: ${cfg.banner.texture}`,
+    `Lighting: ${cfg.banner.lighting_base}`,
+    `Camera: ${camera}`,
+    `Composition: ${cfg.banner.composition}`,
+    `Scene: ${scene}`,
+    `Mascot action: ${action}`,
+    `Props: ${props.join(", ")}`,
+  ];
+
+  if (impactWord) parts.push(`Impact word: ${impactWord}`);
+  if (cfg.banner.text_on_image) parts.push("Add article title text on image");
+  else parts.push("No text on image");
+
+  if (cfg.banner.extra_rules.length > 0) {
+    parts.push(`Rules: ${cfg.banner.extra_rules.join("; ")}`);
+  }
+
+  if (input.atmosphere === "custom" && input.customStyle) {
+    parts.push(`Custom style: ${input.customStyle}`);
+  }
+
+  parts.push(`Forbidden: ${cfg.anti_repeat.forbidden.join(", ")}`);
+
+  return parts.join("\n");
+}
