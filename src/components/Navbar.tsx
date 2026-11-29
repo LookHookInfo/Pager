@@ -82,7 +82,7 @@ export default function Navbar() {
 
         <div className="flex items-center gap-5">
           {link("/news", "News", pathname === "/news")}
-          {link("/token", "Tokens", pathname.startsWith("/token"))}
+          {link("/token", "Whitepaper", pathname.startsWith("/token"))}
           {account && link("/write", "Write", pathname === "/write")}
 
           {account && (
