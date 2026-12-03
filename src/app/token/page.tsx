@@ -19,25 +19,36 @@ const founderLinkedInUrl = "https://www.linkedin.com/in/konstantin-moiseev/";
 
 const distribution = [
   {
-    name: "Community curve",
+    name: "Bonding Curve",
     value: "30%",
     width: "w-[30%]",
     color: "bg-[var(--accent)]",
-    description: "Sold to the community at launch. Price rises step by step as people buy.",
+    description:
+      "Available for the community at the early stage. The price increases gradually according to a mathematical bonding curve.",
   },
   {
-    name: "Liquidity lock",
+    name: "Liquidity Lock",
     value: "30%",
     width: "w-[30%]",
     color: "bg-[var(--text-dim)]",
-    description: "Used for the Uniswap V3 pool and permanently removed from the team’s control.",
+    description:
+      "Upon completion of the sale, these tokens are automatically burned along with the liquidity pair on Uniswap V3. Rug-pull is impossible.",
   },
   {
-    name: "NFT mining reserve",
-    value: "40%",
-    width: "w-[40%]",
+    name: "Mining Reserve",
+    value: "30%",
+    width: "w-[30%]",
     color: "bg-[var(--yellow)]",
-    description: "Locked in the contract. Released only through staking Inventory NFTs.",
+    description:
+      "Locked within the smart contract. Accessible only through NFT Inventory staking.",
+  },
+  {
+    name: "CEX Listing",
+    value: "10%",
+    width: "w-[10%]",
+    color: "bg-[#a371f7]",
+    description:
+      "Reserved for listing on centralized exchanges (expected). CEX in development.",
   },
 ];
 
@@ -60,7 +71,7 @@ const launchSteps = [
   {
     number: "04",
     title: "NFT mining starts",
-    text: "After the DEX listing is live, Inventory NFTs can be staked to mine from the 40% contract reserve.",
+    text: "After the DEX listing is live, Inventory NFTs can be staked to mine from the 30% contract reserve.",
   },
 ];
 
@@ -95,6 +106,10 @@ const glossary = [
   {
     term: "DEX",
     meaning: "A decentralized exchange. For PAGER this is Uniswap V3 on Base.",
+  },
+  {
+    term: "CEX",
+    meaning: "A centralized exchange. The 10% CEX allocation is reserved for a future listing.",
   },
   {
     term: "Liquidity / LP",
@@ -312,7 +327,7 @@ export default function WhitepaperPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
                   {distribution.map((item) => (
                     <div key={item.name} className="space-y-2">
                       <div className="flex items-center gap-2">
@@ -336,6 +351,11 @@ export default function WhitepaperPage() {
                     icon: Check,
                     title: "No presale, no VC round",
                     text: "Every participant enters through the same public mechanism.",
+                  },
+                  {
+                    icon: ArrowUpRight,
+                    title: "CEX listing in development",
+                    text: "10% of the supply is reserved for a future centralized exchange listing.",
                   },
                 ].map((item) => (
                   <div key={item.title} className="flex gap-3 p-4 border border-[var(--border)] rounded-xl">
@@ -396,7 +416,7 @@ export default function WhitepaperPage() {
               id="mining"
               index="04"
               title="NFT mining"
-              lead="The 40% mining reserve is not distributed by hand. It stays locked in the contract and becomes available through Inventory NFT staking after the DEX listing."
+              lead="The 30% mining reserve is not distributed by hand. It stays locked in the contract and becomes available through Inventory NFT staking after the DEX listing."
             >
               <div className="card p-5 md:p-6 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_220px] gap-8 items-center">
                 <div className="space-y-4">
@@ -412,16 +432,19 @@ export default function WhitepaperPage() {
                     </li>
                     <li className="flex gap-3">
                       <span className="font-bold">3.</span>
-                      <span>Mine PAGER from the locked 40% contract reserve.</span>
+                      <span>Mine PAGER from the locked 30% contract reserve.</span>
                     </li>
                   </ol>
                   <p className="text-[13px] text-[var(--text-dim)]">
                     Rewards depend on the contract rules and the amount of time the NFT is staked. No fixed APY is promised.
                   </p>
+                  <a href={gemFunUrl} target="_blank" rel="noopener noreferrer" className="btn btn--primary btn--sm">
+                    Start Mining <ArrowUpRight size={13} />
+                  </a>
                 </div>
                 <div className="border border-[var(--border)] rounded-xl p-5 bg-[var(--surface)] text-center space-y-2">
                   <Layers size={20} className="mx-auto text-[var(--text-dim)]" />
-                  <p className="text-3xl font-bold tracking-tight">40%</p>
+                  <p className="text-3xl font-bold tracking-tight">30%</p>
                   <p className="section-label">Mining reserve</p>
                 </div>
               </div>
