@@ -19,30 +19,32 @@ export const ANYMODEL_FALLBACK_TEXT_MODEL = () =>
   process.env.ANYMODEL_FALLBACK_TEXT_MODEL?.trim() || "ag/gemini-2.5-flash-lite";
 
 /**
- * Banner / image generation model — the ONLY engine.
- * gpt-image-2 draws every banner; there is no other image model in play.
+ * Banner / image generation model — primary engine.
+ * Verified on the live gateway (2026-12): xai/grok-imagine-image renders
+ * 1280x720 + mascot reference (I2I) in ~8s with good quality.
  */
 export const ANYMODEL_IMAGE_MODEL = () =>
-  process.env.ANYMODEL_IMAGE_MODEL?.trim() || "cx/gpt-image-2";
+  process.env.ANYMODEL_IMAGE_MODEL?.trim() || "xai/grok-imagine-image";
 
 /**
  * Probe policy for the banner engine's health-check (see ANYMODEL_PROBE_TIMEOUT_MS
  * in src/lib/image.ts).
  *
- * Cheap models answer a 256x256 probe in ~2-4s, so the 12s probe is good
- * insurance against burning the banner budget on a dead engine. Slow engines
- * cannot be probed at all: their CHEAPEST render already costs more than the
- * whole probe budget, so a probe would reject them every single time and they
- * would never actually be tried. Those are marked `skipProbe` and go straight
- * to the full render — which reports its own real HTTP status to the UI anyway.
+ * Banner engines are render-first (`skipProbe`) on purpose. Every configured
+ * model renders quickly (fibo-lite ~8s, xai ~8s, fibo-2 ~22s), so a probe only
+ * adds latency, doubles the requests to the gateway and — as measured — makes
+ * the provider answer 429 (probe + render issued back-to-back). A dead engine
+ * fails the full render fast and reports its own real HTTP status to the UI.
  *
- * Measured on the live gateway (2026-10-03): cx/gpt-image-2 needs 26-89s per
- * render even at 1280x720, i.e. always more than the 12s probe timeout.
- *
- * DO NOT DROP the skipProbe flag for cx/gpt-image-2: it is now the ONLY banner
- * engine, so a probe rejection would mean no banner at all.
+ * cx/gpt-image-2 is retained but measured at 165s for a 256px render (2026-12),
+ * far beyond the route budget; am/flux.2-klein-4b currently returns 503. Both
+ * stay in the policy for the day they recover.
  */
 export const IMAGE_MODEL_PROBE_POLICY: Record<string, { skipProbe?: boolean }> = {
+  "anymedia/fibo-lite": { skipProbe: true },
+  "xai/grok-imagine-image": { skipProbe: true },
+  "anymedia/fibo-2": { skipProbe: true },
+  "xai/grok-imagine-image-2.0": { skipProbe: true },
   "cx/gpt-image-2": { skipProbe: true },
 };
 
@@ -52,58 +54,48 @@ export const imageModelSkipsProbe = (model: string): boolean =>
 
 /**
  * ==============================================================================
- * ARCHIVED — retired banner engines (2026-10)
+ * Banner engine status (verified on the live gateway, 2026-12)
  * ==============================================================================
- * The banner pipeline runs on `cx/gpt-image-2` alone. Every other engine is
- * archived: these accessors stay in place but resolve to EMPTY by default, so
- * `ANYMODEL_IMAGE_CANDIDATES()` yields just the one model in use. To revive a
- * tier, uncomment the line inside the accessor below (or just set the matching
- * env var) — no other change needed.
+ * Working now, in the order ANYMODEL_IMAGE_CANDIDATES() tries them:
+ *   xai/grok-imagine-image      — ~8s, good quality          [PRIMARY]
+ *   xai/grok-imagine-image-2.0  — ~18s ($0.02)               [FALLBACK]
+ *   anymedia/fibo-2             — ~22s                       [FALLBACK2]
+ *   anymedia/fibo-lite          — ~8s, cheapest, LOW QUALITY [EXTRA/last]
  *
- * ARCHIVED TIERS (best → worst):
- *   am/flux.2-klein-4b              — 6.6s and reliable, but PAID
- *   ag/gemini-3.1-flash-image       — 503 at the time of archiving
- *   flow/nano-banana-lite           — was the original primary (1K only), 502
- *   flow/nano-banana, nano-banana-pro, flow/nano-banana-pro — timeouts
- *   ag/flux.1-schnell, am/flux.1-dev — ultra-cheap spares
+ * Currently down / unusable (kept for the day they recover):
+ *   am/flux.2-klein-4b          — 503 Service Unavailable
+ *   cx/gpt-image-2              — 165s for a 256px render (exceeds budget)
+ *   ag/gemini-3.1-flash-image, flow/nano-banana*, ag/flux.1-* — retired
  *
- * OUTAGE NOTE (2026-10-03): at one point 11 of the 13 catalogued image models
- * were down at once (429/503/502/timeout) and only flux.2-klein-4b plus
- * gpt-image-2 answered. That is why there is now exactly ONE engine: a dead
- * probe is cheaper than a dead chain. If gpt-image-2 starts failing, unarchive
- * `am/flux.2-klein-4b` — it is fast enough to fit the route budget with room
- * to spare.
- *
- * NOTE: with a single candidate the probe-first loop in generateReliableBanner
- * renders directly (gpt-image-2 is exempted from probing). When that render
- * fails the route refunds the 10 credits and serves the branded SVG placeholder
- * (client retries once).
+ * Every configured engine is render-first (skipProbe) — see the probe policy
+ * above. When the whole chain fails the route refunds the 10 credits and serves
+ * the branded SVG placeholder (the client retries once).
  * ==============================================================================
  */
 
-/** ARCHIVED — uncomment to re-enable. */
+/** First fallback engine — newer xai tier, verified (~18s at 1280x720 with I2I). */
 export const ANYMODEL_IMAGE_FALLBACK_MODEL = () =>
-  process.env.ANYMODEL_IMAGE_FALLBACK_MODEL?.trim() || "";
+  process.env.ANYMODEL_IMAGE_FALLBACK_MODEL?.trim() || "xai/grok-imagine-image-2.0";
 
-/** ARCHIVED tier — uncomment to re-enable. */
+/** Second fallback engine — verified (~22s at 1280x720 with I2I). */
 export const ANYMODEL_IMAGE_FALLBACK2_MODEL = () =>
-  process.env.ANYMODEL_IMAGE_FALLBACK2_MODEL?.trim() || "";
+  process.env.ANYMODEL_IMAGE_FALLBACK2_MODEL?.trim() || "anymedia/fibo-2";
 
 /**
- * ARCHIVED spare engines — uncomment to re-enable.
- * Default candidates were: flow/nano-banana-lite, flow/nano-banana.
+ * Lowest-priority spare engines. anymedia/fibo-lite is kept here as the
+ * last resort: cheap and fast but noticeably lower quality.
  */
 export const ANYMODEL_IMAGE_EXTRA_MODELS = (): string[] =>
-  (process.env.ANYMODEL_IMAGE_EXTRA_MODELS || "")
+  (process.env.ANYMODEL_IMAGE_EXTRA_MODELS || "anymedia/fibo-lite")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
 /**
- * The full, ordered candidate list the reliable banner engine probes before
- * rendering: primary → fallback → fallback2 → extra spares. Deduplicated.
- * Single-engine by default, so this currently resolves to ["cx/gpt-image-2"]
- * — the archived tiers are revived purely by setting their env vars.
+ * The full, ordered candidate list the reliable banner engine tries in order:
+ * primary → fallback → fallback2 → extra spares. Deduplicated.
+ * Default chain: xai/grok-imagine-image → xai/grok-imagine-image-2.0 →
+ * anymedia/fibo-2 → anymedia/fibo-lite.
  */
 export const ANYMODEL_IMAGE_CANDIDATES = (): string[] => {
   const seen = new Set<string>();
