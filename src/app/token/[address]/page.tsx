@@ -11,9 +11,9 @@ interface TokenData {
   symbol: string;
   name: string;
   priceUsd: number;
-  priceChange1h: number;
-  priceChange6h: number;
-  priceChange24h: number;
+  priceChange1h: number | null;
+  priceChange6h: number | null;
+  priceChange24h: number | null;
   volume24h: number;
   liquidity: number;
   fdv: number;
@@ -48,8 +48,14 @@ function formatNum(n: number): string {
   return `$${n.toFixed(6)}`;
 }
 
-function formatPct(n: number): string {
+function formatPct(n: number | null): string {
+  if (n == null) return "—";
   return `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+}
+
+function pctClass(n: number | null): string {
+  if (n == null) return "text-gray-400";
+  return n >= 0 ? "text-green-500" : "text-red-500";
 }
 
 export default function TokenPage() {
@@ -126,8 +132,8 @@ export default function TokenPage() {
             </div>
             <div className="flex items-center gap-6 text-sm">
               <span className="font-black">{formatNum(token.priceUsd)}</span>
-              <span className={`flex items-center gap-1 font-bold ${token.priceChange24h >= 0 ? "text-green-500" : "text-red-500"}`}>
-                {token.priceChange24h >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+              <span className={`flex items-center gap-1 font-bold ${pctClass(token.priceChange24h)}`}>
+                {token.priceChange24h != null && (token.priceChange24h >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />)}
                 {formatPct(token.priceChange24h)} 24h
               </span>
             </div>
@@ -146,7 +152,7 @@ export default function TokenPage() {
             <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-gray-400">
               <BarChart3 size={12} /> 1h Change
             </div>
-            <span className={`text-lg font-black ${token.priceChange1h >= 0 ? "text-green-500" : "text-red-500"}`}>
+            <span className={`text-lg font-black ${pctClass(token.priceChange1h)}`}>
               {formatPct(token.priceChange1h)}
             </span>
           </div>
@@ -154,7 +160,7 @@ export default function TokenPage() {
             <div className="flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-gray-400">
               <Flame size={12} /> 6h Change
             </div>
-            <span className={`text-lg font-black ${token.priceChange6h >= 0 ? "text-green-500" : "text-red-500"}`}>
+            <span className={`text-lg font-black ${pctClass(token.priceChange6h)}`}>
               {formatPct(token.priceChange6h)}
             </span>
           </div>

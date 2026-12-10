@@ -39,7 +39,7 @@ interface TokenResult {
   name: string;
   imageUrl?: string;
   priceUsd: number;
-  priceChange24h: number;
+  priceChange24h: number | null;
 }
 
 function WritePageInner() {
@@ -77,6 +77,7 @@ function WritePageInner() {
   const [bannerActiveModel, setBannerActiveModel] = useState<string>("");
   const [bannerProbes, setBannerProbes] = useState<{ model: string; ok: boolean; status?: number }[]>([]);
   const [tokenAddress, setTokenAddress] = useState("");
+  const [tokenLogo, setTokenLogo] = useState("");
   const [tokenResults, setTokenResults] = useState<TokenResult[]>([]);
 
   const isContractAddress = (value: string): boolean => {
@@ -249,6 +250,7 @@ function WritePageInner() {
 
     setIsAiProcessing(true);
     setProcessingStep("scraping");
+    setTokenLogo("");
 
     try {
       const { sig: authSig, msg: authMsg } = await ensureAuth();
@@ -356,6 +358,7 @@ function WritePageInner() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Token analysis failed");
 
+      setTokenLogo(data.token?.imageUrl || "");
       setTitle(data.title);
       if (data.content && editorRef.current) {
         editorRef.current.innerHTML = data.content;
@@ -621,7 +624,9 @@ function WritePageInner() {
                           <div className="text-[10px] font-black uppercase truncate">{t.symbol} <span className="text-gray-400 font-normal">{t.name}</span></div>
                           <div className="flex items-center gap-3 text-[8px] font-bold text-gray-400">
                             <span>${t.priceUsd < 0.01 ? t.priceUsd.toExponential(2) : t.priceUsd.toFixed(6)}</span>
-                            <span className={t.priceChange24h >= 0 ? "text-green-500" : "text-red-500"}>{t.priceChange24h >= 0 ? "+" : ""}{t.priceChange24h.toFixed(1)}%</span>
+                            <span className={t.priceChange24h == null ? "text-gray-400" : t.priceChange24h >= 0 ? "text-green-500" : "text-red-500"}>
+                              {t.priceChange24h == null ? "—" : `${t.priceChange24h >= 0 ? "+" : ""}${t.priceChange24h.toFixed(1)}%`}
+                            </span>
                           </div>
                         </div>
                       </button>
@@ -664,6 +669,15 @@ function WritePageInner() {
           {imageUrl && (
             <div className="aspect-video bg-gray-50 overflow-hidden border border-gray-100 rounded-sm relative group">
               <BannerImage src={imageUrl} alt="Banner" className="w-full h-full object-cover" />
+              {tokenLogo && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <img
+                    src={tokenLogo}
+                    alt="Token logo"
+                    className="w-24 h-24 md:w-32 md:h-32 rounded-full object-cover ring-4 ring-white/80 shadow-2xl bg-white"
+                  />
+                </div>
+              )}
               {bannerModel && (
                 <span className="absolute bottom-2 left-2 px-2 py-0.5 bg-black/60 text-white text-[9px] font-black uppercase tracking-widest rounded-full">
                   {bannerModel}

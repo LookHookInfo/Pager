@@ -7,6 +7,7 @@ export interface DexToken {
   volume: { h1: number; h6: number; h24: number };
   liquidity: { usd: number };
   fdv: number;
+  marketCap?: number;
   pairAddress: string;
   baseToken: { address: string; symbol: string; name: string };
   dexId: string;
@@ -32,18 +33,56 @@ export interface TokenOverview {
   symbol: string;
   name: string;
   priceUsd: number;
-  priceChange1h: number;
-  priceChange6h: number;
-  priceChange24h: number;
+  // Nullable: a pair may not report a given timeframe (e.g. missing h1 data).
+  // We keep `null` instead of coercing to 0 so callers never present missing
+  // data as "no movement".
+  priceChange1h: number | null;
+  priceChange6h: number | null;
+  priceChange24h: number | null;
   volume24h: number;
   liquidity: number;
   fdv: number;
+  marketCap: number;
   pairAddress: string;
   dex: string;
   pairUrl: string;
+  pairsCount: number;
   imageUrl?: string;
   website?: string;
   socials: { type: string; url: string }[];
+}
+
+/** Keep a numeric value only when the source actually provided one. */
+function numOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** The most trustworthy pair for a token: highest liquidity, then volume. */
+function pickPrimaryPair(pairs: DexToken[]): DexToken {
+  return [...pairs].sort((a, b) => {
+    const la = a.liquidity?.usd || 0;
+    const lb = b.liquidity?.usd || 0;
+    if (lb !== la) return lb - la;
+    return (b.volume?.h24 || 0) - (a.volume?.h24 || 0);
+  })[0];
+}
+
+/** Liquidity-weighted average of the available values, or null if none exist. */
+function weightedAverage(samples: { value: number | null; weight: number }[]): number | null {
+  let sum = 0;
+  let weight = 0;
+  for (const s of samples) {
+    if (s.value == null || !Number.isFinite(s.value)) continue;
+    const w = s.weight > 0 ? s.weight : 0;
+    if (w === 0) continue;
+    sum += s.value * w;
+    weight += w;
+  }
+  return weight > 0 ? sum / weight : null;
+}
+
+function pairWeight(p: DexToken): number {
+  return p.liquidity?.usd || p.volume?.h24 || 0;
 }
 
 async function fetchJson<T>(url: string, timeout = 8000): Promise<T> {
@@ -78,45 +117,68 @@ export async function searchToken(query: string): Promise<TokenOverview[]> {
       symbol: p.baseToken.symbol,
       name: p.baseToken.name,
       priceUsd: parseFloat(p.priceUsd) || 0,
-      priceChange1h: p.priceChange?.h1 || 0,
-      priceChange6h: p.priceChange?.h6 || 0,
-      priceChange24h: p.priceChange?.h24 || 0,
+      priceChange1h: numOrNull(p.priceChange?.h1),
+      priceChange6h: numOrNull(p.priceChange?.h6),
+      priceChange24h: numOrNull(p.priceChange?.h24),
       volume24h: p.volume?.h24 || 0,
       liquidity: p.liquidity?.usd || 0,
       fdv: p.fdv || 0,
+      marketCap: p.marketCap ?? p.fdv ?? 0,
       pairAddress: p.pairAddress,
       dex: p.dexId,
       pairUrl: p.url,
+      pairsCount: 1,
       imageUrl: p.info?.imageUrl,
       website: p.info?.websites?.[0]?.url,
       socials: p.info?.socials || [],
     }));
 }
 
-export async function getTokenByAddress(address: string): Promise<TokenOverview | null> {
+export async function getTokenByAddress(address: string, timeout = 8000): Promise<TokenOverview | null> {
   const data = await fetchJson<DexPairData>(
-    `https://api.dexscreener.com/latest/dex/tokens/${address}`
+    `https://api.dexscreener.com/latest/dex/tokens/${address}`,
+    timeout,
   );
-  if (!data.pairs?.length) return null;
+  // Ignore pairs without a usable price (dead / malformed markets).
+  const pairs = (data.pairs || []).filter((p) => parseFloat(p.priceUsd) > 0);
+  if (pairs.length === 0) return null;
 
-  const p = data.pairs.sort((a, b) => (b.volume?.h24 || 0) - (a.volume?.h24 || 0))[0];
+  // Representative market: the most liquid pair defines identity/links, while
+  // price and changes are liquidity-weighted across every live pair so one
+  // outlier (or one pair missing h1, as TOSHI's top pair does) can't skew it.
+  const primary = pickPrimaryPair(pairs);
+
+  const priceUsd =
+    weightedAverage(pairs.map((p) => ({ value: parseFloat(p.priceUsd), weight: pairWeight(p) }))) ??
+    (parseFloat(primary.priceUsd) || 0);
+
+  const change = (key: "h1" | "h6" | "h24") =>
+    weightedAverage(
+      pairs.map((p) => ({ value: numOrNull(p.priceChange?.[key]), weight: pairWeight(p) })),
+    );
+
+  const volume24h = pairs.reduce((sum, p) => sum + (p.volume?.h24 || 0), 0);
+  const liquidity = pairs.reduce((sum, p) => sum + (p.liquidity?.usd || 0), 0);
+
   return {
-    address: p.baseToken.address,
-    symbol: p.baseToken.symbol,
-    name: p.baseToken.name,
-    priceUsd: parseFloat(p.priceUsd) || 0,
-    priceChange1h: p.priceChange?.h1 || 0,
-    priceChange6h: p.priceChange?.h6 || 0,
-    priceChange24h: p.priceChange?.h24 || 0,
-    volume24h: p.volume?.h24 || 0,
-    liquidity: p.liquidity?.usd || 0,
-    fdv: p.fdv || 0,
-    pairAddress: p.pairAddress,
-    dex: p.dexId,
-    pairUrl: p.url,
-    imageUrl: p.info?.imageUrl,
-    website: p.info?.websites?.[0]?.url,
-    socials: p.info?.socials || [],
+    address: primary.baseToken.address,
+    symbol: primary.baseToken.symbol,
+    name: primary.baseToken.name,
+    priceUsd,
+    priceChange1h: change("h1"),
+    priceChange6h: change("h6"),
+    priceChange24h: change("h24"),
+    volume24h,
+    liquidity,
+    fdv: primary.fdv || 0,
+    marketCap: primary.marketCap ?? primary.fdv ?? 0,
+    pairAddress: primary.pairAddress,
+    dex: primary.dexId,
+    pairUrl: primary.url,
+    pairsCount: pairs.length,
+    imageUrl: primary.info?.imageUrl,
+    website: primary.info?.websites?.[0]?.url,
+    socials: primary.info?.socials || [],
   };
 }
 

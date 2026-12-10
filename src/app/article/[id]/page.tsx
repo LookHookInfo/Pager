@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Metadata } from 'next';
 import { getSupabaseServer } from '@/lib/supabase';
 import { getSiteUrl } from '@/lib/site';
+import { getTokenByAddress } from '@/lib/dexscreener';
 import LikeButton from '@/components/LikeButton';
 import Navbar from '@/components/Navbar';
 import BackButton from '@/components/BackButton';
@@ -76,6 +77,23 @@ export default async function ArticlePage({ params }: { params: { id: string } }
   const article = await getArticle(params.id);
   if (!article) notFound();
   const authorProfile = await getAuthorProfile(article.author_address);
+
+  // Token Intel articles link to /token/<contract> inside the body. There is no
+  // token column on the articles table, so we recover the contract from that
+  // link and ask DexScreener for its logo (the only source with the artwork).
+  const tokenMatch = (article.content || '').match(/\/token\/(0x[0-9a-fA-F]{40})/i);
+  const tokenAddress = tokenMatch ? tokenMatch[1] : null;
+  const tokenLink = tokenAddress ? `/token/${tokenAddress}` : null;
+  let tokenMeta: { logo?: string; symbol?: string; name?: string } | null = null;
+  if (tokenAddress) {
+    try {
+      const token = await getTokenByAddress(tokenAddress, 5000);
+      if (token) tokenMeta = { logo: token.imageUrl, symbol: token.symbol, name: token.name };
+    } catch {
+      // Logo is a nice-to-have — never block the article on a DEXScreener hiccup.
+    }
+  }
+
   const jsonLd = { "@context": "https://schema.org", "@type": "NewsArticle", "headline": article.title, "image": [article.image_url], "datePublished": article.created_at, "author": [{ "@type": "Person", "name": article.author_address, "url": `${getSiteUrl()}/tape/${article.author_address}` }] };
   return (
     <main className="min-h-screen bg-[var(--bg)]">
@@ -89,7 +107,14 @@ export default async function ArticlePage({ params }: { params: { id: string } }
             </div>
             <BackButton />
           </div>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight mb-8 leading-tight">{article.title}</h1>
+          <div className="flex items-center gap-3 mb-8">
+            {tokenMeta?.logo && (
+              <Link href={tokenLink!} className="shrink-0" aria-label={tokenMeta.symbol || tokenMeta.name || 'Token'}>
+                <img src={tokenMeta.logo} alt={tokenMeta.symbol || tokenMeta.name || ''} className="w-11 h-11 md:w-12 md:h-12 rounded-full object-cover border border-[var(--border)] bg-white" />
+              </Link>
+            )}
+            <h1 className="text-3xl md:text-4xl font-bold tracking-tight leading-tight">{article.title}</h1>
+          </div>
           <div className="flex items-center gap-3 py-5 border-t border-[var(--border)]">
              <Link href={`/tape/${article.author_address}`} className="shrink-0">
                <div className="avatar avatar--sm border border-[var(--border)]">
@@ -106,23 +131,33 @@ export default async function ArticlePage({ params }: { params: { id: string } }
              </div>
           </div>
         </header>
-        {article.image_url && (() => {
-          const tokenMatch = (article.content || '').match(/pager\.lookhook\.info\/token\/([a-fA-F0-9x]+)/i);
-          const tokenLink = tokenMatch ? `/token/${tokenMatch[1]}` : null;
-          return (
-            <div className="w-full mb-14 flex justify-center">
-              <div className="w-full max-w-4xl aspect-[4/3] overflow-hidden bg-[var(--surface-dim)] border border-[var(--border)] rounded-xl">
-                {tokenLink ? (
-                  <Link href={tokenLink} className="block w-full h-full">
-                    <BannerImage src={article.image_url} alt={article.title} className="w-full h-full object-cover object-center" />
-                  </Link>
-                ) : (
+        {article.image_url && (
+          <div className="w-full mb-14 flex justify-center">
+            <div className="relative w-full max-w-4xl aspect-[4/3] overflow-hidden bg-[var(--surface-dim)] border border-[var(--border)] rounded-xl">
+              {tokenLink ? (
+                <Link href={tokenLink} className="block w-full h-full">
                   <BannerImage src={article.image_url} alt={article.title} className="w-full h-full object-cover object-center" />
-                )}
-              </div>
+                </Link>
+              ) : (
+                <BannerImage src={article.image_url} alt={article.title} className="w-full h-full object-cover object-center" />
+              )}
+              {tokenMeta?.logo && (
+                <Link href={tokenLink!} className="absolute inset-0 flex flex-col items-center justify-center gap-3 group">
+                  <img
+                    src={tokenMeta.logo}
+                    alt={tokenMeta.symbol || tokenMeta.name || 'Token logo'}
+                    className="w-32 h-32 md:w-52 md:h-52 rounded-full object-cover ring-4 ring-white/80 shadow-2xl bg-white transition-transform duration-300 group-hover:scale-105"
+                  />
+                  {tokenMeta.symbol && (
+                    <span className="px-3 py-1 bg-black/70 text-white text-[11px] font-black uppercase tracking-widest rounded-full backdrop-blur-sm">
+                      ${tokenMeta.symbol}
+                    </span>
+                  )}
+                </Link>
+              )}
             </div>
-          );
-        })()}
+          </div>
+        )}
         <div className="prose prose-xl prose-stone max-w-none typography-body text-[var(--text)] mb-14" dangerouslySetInnerHTML={{ __html: article.content }} />
         <footer className="pt-8 border-t border-[var(--border)]">
           <div className="flex flex-col gap-6">

@@ -4,11 +4,37 @@ import { resolveDna } from "@/lib/character/resolve";
 import { verifySessionAnyAction } from "@/lib/auth";
 import { finalFormat } from "@/lib/utils";
 import { getTokenByAddress, getTokenCandles, calculateSMA, calculateRSI } from "@/lib/dexscreener";
+import { getTokenContext } from "@/lib/token-context";
 import { chatAnyModelJson } from "@/lib/anymodel";
 import { resolveAtmosphere } from "@/lib/atmospheres";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
+
+/** Format a token price as plain decimals (never "6.59e-5"). */
+function fmtPrice(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return "N/A";
+  if (p >= 1) return `$${p.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (p >= 0.01) return `$${p.toFixed(4)}`;
+  if (p >= 0.0001) return `$${p.toFixed(6)}`;
+  return `$${p.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
+}
+
+/** Compact USD formatting for volume/liquidity/fdv/market cap. */
+function fmtUsd(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "N/A";
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(2)}`;
+}
+
+/** Percentage with an explicit "N/A" for genuinely missing data (never 0). */
+function fmtPct(v: number | null): string {
+  if (v == null || !Number.isFinite(v)) return "N/A";
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+}
 
 export async function POST(req: Request) {
   try {
@@ -39,6 +65,15 @@ export async function POST(req: Request) {
     const tokenData = await getTokenByAddress(tokenAddress);
     if (!tokenData) return NextResponse.json({ error: "Token not found on DEXScreener" }, { status: 404 });
 
+    // Project context (what this token actually is) — CoinGecko categories +
+    // description, falling back to DexScreener name/site/socials.
+    const tokenContext = await getTokenContext(tokenData.address, {
+      website: tokenData.website,
+      socials: tokenData.socials,
+      name: tokenData.name,
+      symbol: tokenData.symbol,
+    });
+
     let candleData = null;
     let indicators = null;
     if (tokenData.pairAddress) {
@@ -60,27 +95,28 @@ export async function POST(req: Request) {
     const systemPrompt = getCharacterSystemPrompt(mood, activeDna, atmosphere);
 
     const dataSummary = `
-EXACT TOKEN DATA (DO NOT fabricate numbers — use ONLY these values):
+EXACT TOKEN DATA (aggregated across ${tokenData.pairsCount} live trading pair(s) on Base; DO NOT fabricate — use ONLY these values):
 NAME: ${tokenData.name}
 SYMBOL: ${tokenData.symbol}
 CONTRACT: ${tokenData.address}
-CHAIN: Base (DEX: ${tokenData.dex})
+CHAIN: Base
+PRIMARY DEX: ${tokenData.dex}
 PAIR: ${tokenData.pairAddress}
 
-PRICE: $${tokenData.priceUsd < 0.01 ? tokenData.priceUsd.toExponential(4) : tokenData.priceUsd.toFixed(6)}
+PRICE: ${fmtPrice(tokenData.priceUsd)}
 
 CHANGE:
-- 1H: ${tokenData.priceChange1h >= 0 ? "+" : ""}${tokenData.priceChange1h.toFixed(2)}%
-- 6H: ${tokenData.priceChange6h >= 0 ? "+" : ""}${tokenData.priceChange6h.toFixed(2)}%
-- 24H: ${tokenData.priceChange24h >= 0 ? "+" : ""}${tokenData.priceChange24h.toFixed(2)}%
+- 1H: ${fmtPct(tokenData.priceChange1h)}
+- 6H: ${fmtPct(tokenData.priceChange6h)}
+- 24H: ${fmtPct(tokenData.priceChange24h)}
 
-VOLUME 24H: $${tokenData.volume24h >= 1e6 ? (tokenData.volume24h / 1e6).toFixed(2) + "M" : tokenData.volume24h >= 1e3 ? (tokenData.volume24h / 1e3).toFixed(1) + "K" : tokenData.volume24h.toFixed(0)}
-LIQUIDITY: $${tokenData.liquidity >= 1e6 ? (tokenData.liquidity / 1e6).toFixed(2) + "M" : tokenData.liquidity >= 1e3 ? (tokenData.liquidity / 1e3).toFixed(1) + "K" : tokenData.liquidity.toFixed(0)}
-FDV: $${tokenData.fdv >= 1e6 ? (tokenData.fdv / 1e6).toFixed(2) + "M" : tokenData.fdv >= 1e3 ? (tokenData.fdv / 1e3).toFixed(1) + "K" : tokenData.fdv.toFixed(0)}
+VOLUME 24H: ${fmtUsd(tokenData.volume24h)}
+LIQUIDITY: ${fmtUsd(tokenData.liquidity)}
+FDV: ${fmtUsd(tokenData.fdv)}
+MARKET CAP: ${fmtUsd(tokenData.marketCap)}
 
 MARKET METRICS:
 - Volume/Liquidity ratio: ${tokenData.liquidity > 0 ? (tokenData.volume24h / tokenData.liquidity).toFixed(2) : "N/A"}
-- ${tokenData.priceUsd > 0 ? `Price vs FDV ratio: active` : "Price data unavailable"}
 
 ${latestRsi != null ? `TECHNICAL INDICATORS:
 - RSI(14): ${latestRsi.toFixed(1)}${latestRsi > 70 ? " — OVERBOUGHT territory" : latestRsi < 30 ? " — OVERSOLD territory" : " — neutral zone"}
@@ -88,35 +124,57 @@ ${sma20Val !== null && sma20Val !== undefined ? `- SMA20: $${sma20Val.toFixed(8)
 ${sma50Val !== null && sma50Val !== undefined ? `- SMA50: $${sma50Val.toFixed(8)}` : ""}
 ${sma20Val !== null && sma20Val !== undefined && tokenData.priceUsd > 0 ? `- Price ${tokenData.priceUsd > sma20Val ? "ABOVE" : "BELOW"} SMA20 (${tokenData.priceUsd > sma20Val ? "bullish signal" : "bearish signal"})` : ""}
 ${sma20Val != null && sma50Val != null && sma20Val !== undefined && sma50Val !== undefined ? `- SMA20 vs SMA50: ${sma20Val > sma50Val ? "GOLDEN CROSS zone — bullish momentum" : "DEATH CROSS zone — bearish pressure"}` : ""}` : "TECHNICAL INDICATORS: No candle data available for this pair."}
-
-LINKS:
-- DEXScreener: https://dexscreener.com/base/${tokenData.pairAddress}
-- Pager Token Page: https://pager.lookhook.info/token/${tokenData.address}
 `.trim();
+
+    const contextLines = [
+      `NAME: ${tokenContext.name || tokenData.name} (${tokenContext.symbol || tokenData.symbol})`,
+    ];
+    if (tokenContext.description) contextLines.push(`DESCRIPTION: ${tokenContext.description}`);
+    if (tokenContext.categories.length) contextLines.push(`CATEGORIES: ${tokenContext.categories.join(", ")}`);
+    if (tokenContext.website) contextLines.push(`WEBSITE: ${tokenContext.website}`);
+    if (tokenContext.socials.length) {
+      contextLines.push(`SOCIALS: ${tokenContext.socials.map((s) => `${s.type}: ${s.url}`).join(" | ")}`);
+    }
+    if (!tokenContext.description) {
+      contextLines.push(
+        tokenContext.categories.length
+          ? "NOTE: No written description is available — describe the token ONLY from its name and categories above."
+          : "NOTE: No project context is available — do NOT invent what the token is; analyse the market data only.",
+      );
+    }
+    const projectContext = `PROJECT CONTEXT (from CoinGecko / on-chain metadata):\n${contextLines.join("\n")}`;
+
+    const links = [
+      `- DEXScreener: https://dexscreener.com/base/${tokenData.pairAddress}`,
+      `- Pager Token Page: https://pager.lookhook.info/token/${tokenData.address}`,
+      tokenContext.website ? `- Project website: ${tokenContext.website}` : "",
+    ].filter(Boolean).join("\n");
 
     const userPrompt = `
 TASK: Write a sharp, data-driven token analysis for ${tokenData.symbol} as ${activeDna.name}.
 
-CRITICAL RULES:
-- DO NOT invent, round up, or estimate any numbers. Copy exact values from the data below.
-- If RSI says 64.7, write "64.7" — not "around 65" or "in the 60s".
-- If 24H change is +12.47%, write "+12.47%" — not "double digits" or "over 10%".
-- Every claim MUST reference a specific number from the data.
+GROUNDING RULES (HIGHEST PRIORITY — override style if they conflict):
+- Use ONLY the TOKEN DATA and PROJECT CONTEXT below. Never invent numbers, partnerships, funding, roadmap, founders, technology, or history.
+- Copy numbers exactly as given. If a value says "N/A", explicitly say that data is unavailable — never present it as 0 or "flat".
+- Describe WHAT the token/project is using PROJECT CONTEXT (name, categories, description). If no description is given, infer ONLY from the name and categories; if even those are absent, stick to market data.
+- It is always better to say "unknown" in character than to fabricate a fact.
 
 TOKEN DATA:
 ${dataSummary}
 
+${projectContext}
+
 WRITING RULES:
 1. Write 3-5 paragraphs mixing technical analysis with your unique character voice.
-2. Every paragraph must include at least ONE specific data point (price, percentage, ratio, RSI, SMA).
-3. Include a clear verdict: bullish, bearish, or neutral — backed by the data.
-4. Never break character. Use your DNA personality and mood style.
-5. End with a one-line "Pager Signal" summary for ${tokenData.symbol}.
+2. Every paragraph must reference at least ONE specific real data point from TOKEN DATA (or explicitly note its absence when it is N/A).
+3. Weave in at least ONE factual line about what the project is (from PROJECT CONTEXT — its categories/narrative).
+4. Include a clear verdict: bullish, bearish, or neutral — backed by the data.
+5. Never break character. Use your DNA personality and mood style.
+6. End with a one-line "Pager Signal" summary for ${tokenData.symbol}.
 
 BRANDING:
 - Mention "Pager" (https://pager.sh) as the source at least once naturally.
-- Include link to DEXScreener: https://dexscreener.com/base/${tokenData.pairAddress}
-- Include link to Pager Token Page: https://pager.lookhook.info/token/${tokenData.address}
+${links}
 - Keep branding natural, not spammy.
 
 OUTPUT FORMAT: STRICT JSON
