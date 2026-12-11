@@ -1,15 +1,11 @@
 "use client";
 
 import {
-  Globe, Settings2, Save, X, Loader2, Camera,
-  Sparkles, Database, CheckCircle2, Plus,
+  Globe, Settings2, Save, X, Loader2, Camera, CheckCircle2,
 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useActiveAccount, useSendTransaction } from "thirdweb/react";
-import { getContract, prepareContractCall, toWei } from "thirdweb";
-import { client, HASH_TOKEN_ADDRESS } from "@/lib/web3";
-import { base } from "thirdweb/chains";
+import { useActiveAccount } from "thirdweb/react";
 import { getAuthMessage } from "@/lib/auth";
 import ProfileIdentity from "@/components/ProfileIdentity";
 import ProfileDistribution from "@/components/ProfileDistribution";
@@ -18,17 +14,15 @@ import type { Profile } from "@/types";
 export default function ProfileHeader({
   profile, totalArticles,
 }: {
-  profile: Profile; totalArticles: number; totalRewards: number;
+  profile: Profile; totalArticles: number;
 }) {
   const account = useActiveAccount();
-  const { mutate: sendTransaction } = useSendTransaction();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [isDepositing, setIsDepositing] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
   const notify = (msg: string, type: "success" | "error" = "success") => {
@@ -83,39 +77,6 @@ export default function ProfileHeader({
     } finally {
       setIsUploading(false);
     }
-  };
-
-  const handleDeposit = async () => {
-    if (!account) return;
-    const amount = prompt("Enter $HASH amount (1 $HASH = 1 Credit):", "50");
-    if (!amount || isNaN(+amount) || +amount <= 0) return;
-
-    setIsDepositing(true);
-    try {
-      notify(`Transferring ${amount} $HASH...`);
-      const contract = getContract({ client, chain: base, address: HASH_TOKEN_ADDRESS });
-      const tx = prepareContractCall({
-        contract,
-        method: "function transfer(address to, uint256 value)",
-        params: ["0x39adfb3eb6ff7f56bd5c09c62b4ab1d61997193a", BigInt(toWei(amount))],
-      });
-
-      sendTransaction(tx, {
-        onSuccess: async (result) => {
-          const msg = getAuthMessage(`deposit ${amount} credits`, account.address.toLowerCase());
-          const sig = await account.signMessage({ message: msg });
-          await fetch("/api/profile/deposit", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ address: account.address, amount, txHash: result.transactionHash, signature: sig, message: msg }),
-          });
-          notify(`Deposited ${amount} credits`);
-          router.refresh();
-          setIsDepositing(false);
-        },
-        onError: (err) => { notify(err.message, "error"); setIsDepositing(false); },
-      });
-    } catch (e: any) { notify(e.message, "error"); setIsDepositing(false); }
   };
 
   const handleSave = async () => {
@@ -185,10 +146,6 @@ export default function ProfileHeader({
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[var(--text-dim)]">
               <span>{totalArticles} Stories</span>
-              <span className="w-1 h-1 bg-[var(--border)] rounded-full" />
-              <span className={(profile.ai_credits || 0) < 50 ? "text-[var(--red)]" : ""}>
-                {profile.ai_credits || 0} Credits
-              </span>
               {displayData.website && (
                 <>
                   <span className="w-1 h-1 bg-[var(--border)] rounded-full" />
@@ -242,40 +199,16 @@ export default function ProfileHeader({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <div className="lg:col-span-7 space-y-8">
-              <ProfileIdentity
-                formData={formData}
-                displayData={displayData}
-                isUploading={isUploading}
-                onFormChange={setFormData}
-                onAvatarUpload={handleAvatarUpload}
-                fileInputRef={fileInputRef}
-              />
-              <ProfileDistribution formData={formData} onFormChange={setFormData} />
-            </div>
-
-            <div className="lg:col-span-5 space-y-8">
-              <div className="card p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="section-label flex items-center gap-1.5">
-                    <Sparkles size={12} /> Credits
-                  </h4>
-                  <div className="flex items-center gap-2">
-                    <span className={`badge ${(profile.ai_credits || 0) < 50 ? "badge--red" : "badge--blue"}`}>
-                      <Database size={10} />
-                      {profile.ai_credits || 0}
-                    </span>
-                    <button onClick={handleDeposit} disabled={isDepositing} className="btn btn--primary btn--sm !p-1.5 !rounded-lg" title="Top Up">
-                      {isDepositing ? <Loader2 size={10} className="animate-spin" /> : <Plus size={10} />}
-                    </button>
-                  </div>
-                </div>
-                <p className="text-[11px] text-[var(--text-dim)]">
-                  Mascot creation is on the <a href="/mascots" className="underline hover:text-[var(--text)]">Mascots page</a>.
-                </p>
-              </div>
-            </div>
+          <div className="space-y-8">
+            <ProfileIdentity
+              formData={formData}
+              displayData={displayData}
+              isUploading={isUploading}
+              onFormChange={setFormData}
+              onAvatarUpload={handleAvatarUpload}
+              fileInputRef={fileInputRef}
+            />
+            <ProfileDistribution formData={formData} onFormChange={setFormData} />
           </div>
         </div>
       )}

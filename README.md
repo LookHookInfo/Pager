@@ -47,20 +47,20 @@ The banner always depicts **the user's chosen mascot**. Two mechanisms enforce t
 *   `mood` must be in the known `MOODS`, otherwise → `neutral`.
 *   `sanitizeBannerPrompt()` swaps trademarked terms (e.g. `Pepe the Frog` → `a cheerful green frog`) before the prompt reaches the engine.
 
-**Execution flow (`POST /api/ai/banner`) — synchronous:**
+**Execution flow (`POST /api/ai/banner`) — synchronous and free:**
 
-1.  Session verification + **atomic debit of 10 $HASH credits** (`ai_credits`).
-2.  `resolveDna(nftTokenId)` → if no DNA: refund + `404`.
-3.  Build + sanitize the prompt; call **`generateReliableBanner`** — a single-engine pipeline on **`cx/gpt-image-2`**, with the mascot reference passed as a base64 data URL. The engine is exempted from the 256×256 probe via `IMAGE_MODEL_PROBE_POLICY`: it needs 26–89s per render at 1280×720, always more than the 12s probe budget, so a probe would reject it every time. Sync, budget-bounded via `withBudget` (140s). If the render fails, the route **refunds the 10 credits** and serves the branded **SVG placeholder** (the client retries once). Retired engines (`am/flux.2-klein-4b`, `flow/nano-banana-lite`, `ag/gemini-3.1-flash-image`, …) are archived in `src/lib/ai-models.ts` and come back by uncommenting one line.
+1.  Session verification (wallet signature only — no payment, no credits).
+2.  `resolveDna(nftTokenId)` → if no DNA: `404`.
+3.  Build + sanitize the prompt; call **`generateReliableBanner`** — the ordered engine chain from `src/lib/ai-models.ts`, with the mascot reference passed as a base64 data URL. Engines are exempted from the 256×256 probe via `IMAGE_MODEL_PROBE_POLICY`; the render is budget-bounded via `withBudget` (140s). If every engine fails, the client retries once after a cooldown.
 4.  On success the image is compressed to WebP (**sharp**), pinned to **IPFS (Pinata)**, and the ready gateway URL is returned inline (`image_engine: "anymodel"`).
-5.  On total failure the 10 credits are **refunded** (`atomicRefundCredits`) and a branded **SVG placeholder** (`generateSvgBanner`) is returned so the article still gets a banner.
+5.  On total failure the route returns an error (no charge, nothing to refund).
 
-Because generation is synchronous, the client `requestBannerJob` (`src/lib/banner-client.ts`) waits up to 140s for the inline result and never auto-retries (the endpoint is paid and non-idempotent). `maxDuration = 150` covers the AnyModel call + pinning.
+Because generation is synchronous, the client `requestBannerJob` (`src/lib/banner-client.ts`) waits up to 140s for the inline result. `maxDuration = 150` covers the AnyModel call + pinning.
 
-### 6. Publishing Gate (Economic Barrier)
-Publishing on Pager is protected by a "Hash-wall":
-*   **Step 1 (On-chain):** The user signs a `transfer` transaction of 10 $HASH to the `PROJECT_WALLET`.
-*   **Step 2 (Off-chain Verification):** Only after a successful transaction hash does the frontend call `/api/article/create`.
+### 6. Publishing
+Publishing is free and permissionless for any connected wallet:
+*   **Step 1 (Client):** The user signs a message (`publish article`) — no on-chain transaction.
+*   **Step 2 (Off-chain Verification):** `/api/article/create` verifies the signature.
 *   **Step 3 (Database):** A server-side client (Service Role) creates the record in the database, bypassing RLS (Row Level Security).
 
 ### 7. GemFun Integration (Mem-Token Launchpad)
@@ -83,9 +83,7 @@ User profiles hide several mechanisms for customizing the protocol's operation:
 
 | Setting | Impact on the System |
 | :--- | :--- |
-| **User AI API Key** | If provided, AI requests are routed through the user's key. This bypasses platform limits and allows the use of personal distribution protocols. |
-| **Image Engine** | **Banner rendering.** Banners are drawn by **gpt-image-2 (AnyModel)** with the mascot reference image. If it fails, credits are refunded and an **SVG placeholder** is served. Every banner costs **10 AI credits** and is pinned to IPFS via Pinata. |
-| **Thirdweb Client ID** | **The key storage switch.** If a Client ID is provided, the system switches from Supabase Storage to **IPFS**. Your images become decentralized and permanent. |
+| **Banners** | Free. Rendered by the AnyModel engine chain with the mascot reference image, then pinned to IPFS via Pinata. |
 | **Monetization** | Custom CTA links for Telegram channels, Forums, and Referral networks integrated into every article. |
 | **GemFun Token** | A meme-token address from hashcoin.farm/gem. Pins the **GemFunCard** (bonding-curve progress + buy slider) under the bio on the author's Tape page. |
 

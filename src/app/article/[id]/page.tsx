@@ -5,7 +5,6 @@ import { Metadata } from 'next';
 import { getSupabaseServer } from '@/lib/supabase';
 import { getSiteUrl } from '@/lib/site';
 import { getTokenByAddress } from '@/lib/dexscreener';
-import LikeButton from '@/components/LikeButton';
 import Navbar from '@/components/Navbar';
 import BackButton from '@/components/BackButton';
 import PostActions from '@/components/PostActions';
@@ -163,9 +162,8 @@ export default async function ArticlePage({ params }: { params: { id: string } }
           <div className="flex flex-col gap-6">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div className="flex items-center gap-6">
-                 <LikeButton articleId={article.id} initialLikes={article.likes || 0} authorAddress={article.author_address} />
                  <PostActions title={article.title} id={article.id} content={article.content} imageUrl={article.image_url} cmcUsername={authorProfile?.cmc_username} authorAddress={article.author_address} />
-              </div>
+               </div>
               {article.source_url && (
                 <a href={article.source_url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--text)] transition-colors flex items-center gap-1.5">Source <ExternalLink size={12} /></a>
               )}

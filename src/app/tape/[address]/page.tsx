@@ -1,6 +1,5 @@
 import { getSupabaseServer } from "@/lib/supabase";
-import { Newspaper, Radio, ChevronLeft, ChevronRight } from "lucide-react";
-import LikeButton from "@/components/LikeButton";
+import { Radio, ChevronLeft, ChevronRight } from "lucide-react";
 import BannerImage from "@/components/BannerImage";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
@@ -32,20 +31,14 @@ async function getProfileData(address: string, page: number) {
 
   const safeProfile = profile ? sanitizeProfile(profile) : null;
 
-  const { data: allStats } = await supabase
-    .from("articles")
-    .select("likes")
-    .eq('author_address', cleanAddress);
-
-  const totalArticlesCount = allStats?.length || 0;
-  const totalRewards = allStats?.reduce((sum, art) => sum + (art.likes || 0), 0) || 0;
-
   const { data: articles, count } = await supabase
     .from("articles")
-    .select("id, title, content, image_url, author_address, created_at, likes", { count: 'exact' })
+    .select("id, title, content, image_url, author_address, created_at", { count: 'exact' })
     .eq('author_address', cleanAddress)
     .order("created_at", { ascending: false })
     .range(from, to);
+
+  const totalArticlesCount = count || 0;
 
   let gemData = null;
   if (profile?.gemfun_token) {
@@ -56,7 +49,6 @@ async function getProfileData(address: string, page: number) {
     profile: safeProfile || { address: cleanAddress, name: "Anonymous Author" },
     articles: articles || [],
     totalArticles: totalArticlesCount,
-    totalRewards,
     totalPages: Math.ceil((count || 0) / ITEMS_PER_PAGE),
     gemData,
   };
@@ -108,7 +100,7 @@ export default async function TapePage({
   const currentPage = Number(searchParams.page) || 1;
 
   const {
-    profile, articles, totalArticles, totalRewards, totalPages, gemData,
+    profile, articles, totalArticles, totalPages, gemData,
   } = await getProfileData(decodedAddress, currentPage);
 
   return (
@@ -119,7 +111,6 @@ export default async function TapePage({
         <ProfileHeader
           profile={profile}
           totalArticles={totalArticles}
-          totalRewards={totalRewards}
         />
 
         {gemData && (
@@ -170,8 +161,7 @@ export default async function TapePage({
                     {stripHtml(article.content)}
                   </p>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                    <LikeButton articleId={article.id} initialLikes={article.likes || 0} authorAddress={article.author_address} />
+                  <div className="flex items-center justify-end pt-2 border-t border-[var(--border)]">
                     <Link href={`/article/${article.id}`} className="text-[11px] font-semibold text-[var(--text-dim)] hover:text-[var(--text)] transition-colors">
                       Read →
                     </Link>

@@ -1,6 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { Newspaper, ChevronLeft, ChevronRight } from "lucide-react";
-import LikeButton from "@/components/LikeButton";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import BannerImage from "@/components/BannerImage";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
@@ -17,7 +16,7 @@ async function getArticles(page: number) {
 
   const { data, error, count } = await supabase
     .from("articles")
-    .select("id, title, content, image_url, author_address, created_at, likes", { count: 'exact' })
+    .select("id, title, content, image_url, author_address, created_at", { count: 'exact' })
     .order("created_at", { ascending: false })
     .range(from, to);
 
@@ -69,9 +68,6 @@ export default async function Home({ searchParams }: { searchParams: { page?: st
                   <p className="text-[15px] text-[var(--text-dim)] leading-relaxed line-clamp-2 typography-body">
                     {stripHtml(article.content)}
                   </p>
-                </div>
-                <div className="mt-4">
-                  <LikeButton articleId={article.id} initialLikes={article.likes || 0} authorAddress={article.author_address} />
                 </div>
               </div>
               {article.image_url ? (

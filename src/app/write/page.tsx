@@ -121,10 +121,8 @@ function WritePageInner() {
   const startBannerWithProgress = useCallback(async (payload: Record<string, unknown>) => {
     resetBannerProgress();
 
-    // The banner endpoint is paid, so a full render is never auto-retried
-    // (that would double-charge). But when the server returns an SVG placeholder
-    // it REFUNDS the credits — so retrying once after a short cooldown is safe
-    // and gives the user a real second chance when the provider recovers.
+    // Banner generation is free. A full render is not auto-retried, but when the
+    // engines are temporarily down we give the user one retry after a cooldown.
     const runOnce = () => requestBannerJob(payload, {
       onStatus: (status) => {
         setProcessingStep("banner");
@@ -141,16 +139,15 @@ function WritePageInner() {
 
     let result = await runOnce();
     if (result.image_engine === "svg") {
-      // Safe retry (credits were refunded on the placeholder). Wait a moment for
-      // the provider to recover, then try the whole chain once more.
+      // Wait a moment for the provider to recover, then try the chain once more.
       addNotification("Engines unavailable — retrying once…", "info");
       setBannerProbes([]);
       await new Promise((r) => setTimeout(r, 2500));
       result = await runOnce();
     }
 
-    // SVG is the true last-resort placeholder (credits already refunded),
-    // clearly surfaced so the user knows they did NOT get a real AI banner.
+    // SVG is the true last-resort placeholder, clearly surfaced so the user
+    // knows they did NOT get a real AI banner.
     if (result.image_engine === "svg") {
       setBannerModel("");
       addNotification("Banner engines are still busy — showing a placeholder. Tap Regenerate to retry.", "info");
@@ -283,12 +280,7 @@ function WritePageInner() {
 
       setProcessingStep("banner");
 
-      if ((profile?.ai_credits || 0) < 10) {
-        throw new Error("Not enough $HASH credits for banner. Top up in Profile settings.");
-      }
-
       const articleContent = editorRef.current?.innerHTML || textData.content || "";
-      // Paid, non-idempotent endpoint — must NOT auto-retry (would double-charge credits).
       const bannerData = await startBannerWithProgress({
         title: textData.title, bannerDescription: textData.banner_description, mood,
         nftTokenId: selectedNftId, atmosphere,
@@ -313,13 +305,11 @@ function WritePageInner() {
 
   const handleRegenerateBanner = async () => {
     if (!selectedNftId || !title || !account) return;
-    if ((profile?.ai_credits || 0) < 10) { addNotification("Not enough $HASH credits for banner. Top up in Profile settings.", "error"); return; }
     try {
       addNotification("Regenerating banner...", "info");
       const { sig: authSig, msg: authMsg } = await ensureAuth();
 
       const articleContent = editorRef.current?.innerHTML || "";
-      // Paid, non-idempotent endpoint — must NOT auto-retry (would double-charge credits).
       const data = await startBannerWithProgress({
         title, bannerDescription, mood, nftTokenId: selectedNftId,
         atmosphere,
@@ -367,22 +357,17 @@ function WritePageInner() {
 
       setProcessingStep("banner");
 
-      if ((profile?.ai_credits || 0) < 10) {
-        addNotification("Analysis ready, but not enough $HASH for banner. Top up in Profile.", "info");
-      } else {
-        const articleContent = editorRef.current?.innerHTML || "";
-        // Paid, non-idempotent endpoint — must NOT auto-retry (would double-charge credits).
-        try {
-          const bannerData = await startBannerWithProgress({
-            title: data.title, bannerDescription: data.banner_description, mood,
-            nftTokenId: selectedNftId, atmosphere,
-            userAddress: account.address.toLowerCase(), signature: authSig, message: authMsg,
-            content: articleContent,
-          });
-          if (bannerData.image_url) { setImageUrl(bannerData.image_url); setBannerModel(bannerData.image_model || ""); setBannerPhase("done"); }
-        } catch (bannerErr: any) {
-          addNotification(bannerErr.message, "error");
-        }
+      const articleContent = editorRef.current?.innerHTML || "";
+      try {
+        const bannerData = await startBannerWithProgress({
+          title: data.title, bannerDescription: data.banner_description, mood,
+          nftTokenId: selectedNftId, atmosphere,
+          userAddress: account.address.toLowerCase(), signature: authSig, message: authMsg,
+          content: articleContent,
+        });
+        if (bannerData.image_url) { setImageUrl(bannerData.image_url); setBannerModel(bannerData.image_model || ""); setBannerPhase("done"); }
+      } catch (bannerErr: any) {
+        addNotification(bannerErr.message, "error");
       }
 
       addNotification("Token analysis ready!", "success");

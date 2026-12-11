@@ -275,21 +275,20 @@ export default function WhitepaperPage() {
               id="utility"
               index="01"
               title="Why PAGER exists"
-              lead="Pager is a place to write, publish and be rewarded. Today some paid actions still use HASH. The next stage moves them to PAGER, so the value created by the community stays inside the ecosystem."
+              lead="Pager is a place to write and publish. Writing, AI rewriting, banners and distribution are free — the product is built around storytelling, not paywalls. PAGER is the token that ties the ecosystem together."
             >
               <div className="card overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-2">
                   <div className="p-5 md:p-6 border-b md:border-b-0 md:border-r border-[var(--border)] space-y-3">
                     <p className="section-label">Now</p>
                     <p className="text-[15px] leading-relaxed">
-                      Likes and publication payments are temporarily paid in HASH while the media layer is being tested.
+                      Publishing, AI rewriting and banner generation are free for every connected wallet.
                     </p>
                   </div>
                   <div className="p-5 md:p-6 space-y-3">
                     <p className="section-label">Next update</p>
                     <p className="text-[15px] leading-relaxed">
-                      These flows will move to PAGER: readers pay in the ecosystem token, authors earn it, and the token
-                      becomes the default unit of Pager’s economy.
+                      PAGER becomes the unit that links readers, authors and on-chain ecosystem rewards.
                     </p>
                   </div>
                 </div>
@@ -542,12 +541,12 @@ export default function WhitepaperPage() {
                   {
                     stage: "Stage 1 — live",
                     title: "Media layer",
-                    text: "Authors publish stories with NFT mascots. Likes and publication fees currently use HASH.",
+                    text: "Authors publish stories with NFT mascots. Writing and AI banners are free.",
                   },
                   {
                     stage: "Stage 2 — next",
-                    title: "PAGER payments",
-                    text: "Likes and publication fees switch from HASH to PAGER, making the token the default unit of Pager.",
+                    title: "PAGER rewards",
+                    text: "PAGER powers ecosystem rewards and on-chain activity across Pager.",
                   },
                   {
                     stage: "Stage 3 — after DEX",

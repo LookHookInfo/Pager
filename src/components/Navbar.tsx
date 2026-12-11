@@ -2,13 +2,11 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useActiveAccount, useActiveWallet, useDisconnect, useWalletBalance } from "thirdweb/react";
-import { base } from "thirdweb/chains";
+import { useActiveAccount, useActiveWallet, useDisconnect } from "thirdweb/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogOut, Layers, User } from "lucide-react";
-import { client } from "@/lib/web3";
 
 const WalletConnect = dynamic(() => import("./WalletConnect"), {
   ssr: false,
@@ -23,23 +21,8 @@ export default function Navbar() {
   const { disconnect } = useDisconnect();
   const pathname = usePathname();
 
-  const [credits, setCredits] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-
-  const { data: ethBalance } = useWalletBalance({
-    client,
-    chain: base,
-    address: account?.address,
-  });
-
-  useEffect(() => {
-    if (!account?.address) { setCredits(null); return; }
-    fetch(`/api/profile?address=${account.address}`)
-      .then((r) => r.json())
-      .then((d) => setCredits(d.profile?.ai_credits ?? 0))
-      .catch(() => setCredits(0));
-  }, [account?.address]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -106,9 +89,6 @@ export default function Navbar() {
                     <p className="font-mono text-[11px] text-[var(--text-dim)] truncate">
                       {account.address.slice(0, 6)}...{account.address.slice(-4)}
                     </p>
-                    <p className="text-[13px] font-semibold mt-0.5">
-                      {ethBalance?.displayValue.slice(0, 6)} ETH
-                    </p>
                   </div>
                   <div className="py-1">
                     <Link
@@ -117,9 +97,6 @@ export default function Navbar() {
                       className="flex items-center justify-between px-3 py-2 text-[13px] hover:bg-[var(--surface-dim)] transition-colors"
                     >
                       <span>My Tape</span>
-                      {credits !== null && (
-                        <span className="badge badge--dim">{credits}</span>
-                      )}
                     </Link>
                     <Link
                       href="/mascots"

@@ -33,7 +33,6 @@ export interface Profile {
   gemfun_token?: string | null;
   twitter?: string | null;
   ai_api_key?: string | null;
-  ai_credits?: number | null;
   ai_nft_token_id?: string | null;
   binance_accounts?: BinanceAccount[];
   telegram_channels?: TelegramChannel[];

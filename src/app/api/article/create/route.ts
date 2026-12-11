@@ -35,8 +35,7 @@ export async function POST(req: Request) {
         content,
         image_url: image_url || null,
         source_url: source_url || null,
-        author_address: author_address.toLowerCase(),
-        likes: 0
+        author_address: author_address.toLowerCase()
       }])
       .select()
       .single();

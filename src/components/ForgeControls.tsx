@@ -165,7 +165,6 @@ export function ForgeStatusFooter({
         </div>
       ) : <div />}
       <div className="flex items-center gap-3">
-        <span className="text-[8px] font-bold uppercase tracking-widest text-gray-300">Banner costs 10 $HASH credits</span>
         <Link href="/mascots" className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-gray-400 hover:text-black">
           <Settings2 size={12} /> Registry
         </Link>

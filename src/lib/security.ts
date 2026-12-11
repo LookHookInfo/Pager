@@ -110,7 +110,6 @@ export function sanitizeProfile(profile: Profile, options?: SanitizeOptions): Pr
 
   return {
     ...profile,
-    ai_credits: profile.ai_credits || 0,
     ai_api_key: profile.ai_api_key ? maskKey(profile.ai_api_key) : "",
     binance_accounts: (profile.binance_accounts || []).map((acc) => ({
       ...acc,

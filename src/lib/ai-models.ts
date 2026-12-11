@@ -68,8 +68,8 @@ export const imageModelSkipsProbe = (model: string): boolean =>
  *   ag/gemini-3.1-flash-image, flow/nano-banana*, ag/flux.1-* — retired
  *
  * Every configured engine is render-first (skipProbe) — see the probe policy
- * above. When the whole chain fails the route refunds the 10 credits and serves
- * the branded SVG placeholder (the client retries once).
+ * above. When the whole chain fails the route reports the error and the client
+ * retries once.
  * ==============================================================================
  */
 
