@@ -7,13 +7,16 @@ import Navbar from "@/components/Navbar";
 export const metadata: Metadata = {
   title: "Whitepaper — Pager (PAGER)",
   description:
-    "A plain-language whitepaper for PAGER by Look Hook: fair launch on GemFun, live Uniswap V3 trading, NFT mining and token utility inside Pager.",
+    "A plain-language whitepaper for PAGER by Look Hook: fair launch on GemFun, live Uniswap V3 trading, and the onchain mascot economy powered by PAGER.",
 };
 
 const tokenAddress = "0x31cf45b15c17befa20f8e031a935daa398568e40";
+const mascotAddress = "0x2C09C349541d8a4D8A5Dc8A0dfa35dd1fa3B3bc6";
 const gemFunUrl = "https://hashcoin.farm/gem/0x31cf45b15c17befa20f8e031a935daa398568e40";
 const uniswapPoolUrl = "https://app.uniswap.org/explore/pools/base/0xFd39C7CAf9B1Cc5317989d6bAAF98141B2a81644";
 const uniswapPoolAddress = "0xFd39C7CAf9B1Cc5317989d6bAAF98141B2a81644";
+const tokenBasescanUrl = "https://basescan.org/token/0x31cf45b15c17befa20f8e031a935daa398568e40";
+const mascotBasescanUrl = "https://basescan.org/address/0x2C09C349541d8a4D8A5Dc8A0dfa35dd1fa3B3bc6";
 const lookHookUrl = "https://lookhook.info";
 const founderLinkedInUrl = "https://www.linkedin.com/in/konstantin-moiseev/";
 
@@ -40,7 +43,7 @@ const distribution = [
     width: "w-[30%]",
     color: "bg-[var(--yellow)]",
     description:
-      "Locked within the smart contract. Accessible only through NFT Inventory staking.",
+      "Held in reserve for future NFT-based mining and community incentives. Staking is not live yet.",
   },
   {
     name: "CEX Listing",
@@ -56,7 +59,7 @@ const launchSteps = [
   {
     number: "01",
     title: "Fair launch on GemFun",
-    text: "Everyone buys through the same bonding curve using HASH. No presale, no VC allocation, no special entry price.",
+    text: "Everyone buys through the same public bonding curve. No presale, no VC allocation, no special entry price.",
   },
   {
     number: "02",
@@ -70,8 +73,8 @@ const launchSteps = [
   },
   {
     number: "04",
-    title: "NFT mining starts",
-    text: "After the DEX listing is live, Inventory NFTs can be staked to mine from the 30% contract reserve.",
+    title: "PAGER goes to work",
+    text: "Creators use PAGER to forge mascots and mint Keys. The same token carries creation fees, mint payments and royalties.",
   },
 ];
 
@@ -84,7 +87,7 @@ const securityPoints = [
   {
     icon: ShieldCheck,
     title: "Contracts are open",
-    text: "GemFun contracts are published and verified on Basescan for public review.",
+    text: "GemFun, PAGER and mascot contracts are published and verified on Basescan for public review.",
   },
   {
     icon: Droplets,
@@ -116,8 +119,12 @@ const glossary = [
     meaning: "The pool of tokens that lets people trade without a middleman.",
   },
   {
-    term: "Staking",
-    meaning: "Locking an NFT in a contract to earn rewards over time.",
+    term: "Mascot Key",
+    meaning: "An ERC-1155 token on Base representing one share of a mascot. Each mascot is capped at 10,000 Keys.",
+  },
+  {
+    term: "Royalty",
+    meaning: "A 20% fee set by ERC-2981 and paid to the team on secondary sales.",
   },
 ];
 
@@ -173,6 +180,7 @@ export default function WhitepaperPage() {
               <span className="badge badge--dim">Base</span>
               <span className="badge badge--dim">By Look Hook</span>
               <span className="badge badge--dim">GemFun launch</span>
+              <span className="badge badge--dim">Mascots in PAGER</span>
               <span className="badge badge--green">Live on Uniswap</span>
             </div>
 
@@ -183,7 +191,7 @@ export default function WhitepaperPage() {
               </h1>
               <p className="typography-body text-lg md:text-xl text-[var(--text-dim)] max-w-2xl">
                 Pager turns crypto writing into onchain identity. NFT mascots give every author a voice and a face.
-                PAGER connects the economy around them: publishing, rewards and NFT mining.
+                PAGER powers the economy around them: forging mascots, minting Keys and creator rewards.
               </p>
             </div>
 
@@ -191,7 +199,7 @@ export default function WhitepaperPage() {
               <p className="section-label mb-3">In one sentence</p>
               <p className="text-[15px] md:text-base leading-relaxed">
                 PAGER is the utility token of Pager: launched fairly through a bonding curve, traded on Uniswap V3,
-                and distributed to the community through NFT mining.
+                and used onchain to create and mint mascot Keys.
               </p>
             </div>
 
@@ -220,7 +228,7 @@ export default function WhitepaperPage() {
                 ["utility", "Utility"],
                 ["tokenomics", "Tokenomics"],
                 ["launch", "Launch"],
-                ["mining", "NFT mining"],
+                ["mascots", "Mascot economy"],
                 ["security", "Security"],
                 ["team", "Team"],
                 ["rollout", "Pager rollout"],
@@ -254,7 +262,7 @@ export default function WhitepaperPage() {
                   {
                     icon: Layers,
                     title: "For holders",
-                    text: "Inventory NFTs unlock access to the mining reserve.",
+                    text: "Mascot Keys are forged, minted and traded entirely in PAGER.",
                   },
                   {
                     icon: ShieldCheck,
@@ -275,20 +283,21 @@ export default function WhitepaperPage() {
               id="utility"
               index="01"
               title="Why PAGER exists"
-              lead="Pager is a place to write and publish. Writing, AI rewriting, banners and distribution are free — the product is built around storytelling, not paywalls. PAGER is the token that ties the ecosystem together."
+              lead="Pager is a place to write and publish. Writing, AI rewriting, banners and distribution are free — the product is built around storytelling, not paywalls. PAGER is the token that ties the live onchain economy together."
             >
               <div className="card overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-2">
                   <div className="p-5 md:p-6 border-b md:border-b-0 md:border-r border-[var(--border)] space-y-3">
                     <p className="section-label">Now</p>
                     <p className="text-[15px] leading-relaxed">
-                      Publishing, AI rewriting and banner generation are free for every connected wallet.
+                      Publishing, AI rewriting and banner generation are free for every connected wallet. Creating and
+                      minting mascots is paid in PAGER.
                     </p>
                   </div>
                   <div className="p-5 md:p-6 space-y-3">
                     <p className="section-label">Next update</p>
                     <p className="text-[15px] leading-relaxed">
-                      PAGER becomes the unit that links readers, authors and on-chain ecosystem rewards.
+                      More of the Pager economy — reader rewards and on-chain incentives — settles in PAGER.
                     </p>
                   </div>
                 </div>
@@ -298,9 +307,16 @@ export default function WhitepaperPage() {
                 <KeyValue label="Network" value="Base" />
                 <KeyValue label="Token" value="PAGER" />
                 <KeyValue label="Launch" value="GemFun Protocol" />
-                <KeyValue label="Quote asset" value="HASH" />
+                <KeyValue label="Mascot payments" value="PAGER" />
                 <KeyValue label="Market" value="Uniswap V3" />
-                <KeyValue label="Extra utility" value="Inventory NFT staking" />
+                <KeyValue label="Royalties" value="20% (ERC-2981)" />
+              </div>
+
+              <div className="border-l-2 border-[var(--accent)] pl-5 py-1">
+                <p className="text-[15px] leading-relaxed">
+                  Pager is fully self-contained: everything inside the mascot economy is priced in PAGER. You do not need
+                  any other token to create, mint or trade mascots.
+                </p>
               </div>
             </Section>
 
@@ -356,6 +372,11 @@ export default function WhitepaperPage() {
                     title: "CEX listing in development",
                     text: "10% of the supply is reserved for a future centralized exchange listing.",
                   },
+                  {
+                    icon: Layers,
+                    title: "One token, one economy",
+                    text: "Mascot creation fees, mint payments and royalties all settle in PAGER.",
+                  },
                 ].map((item) => (
                   <div key={item.title} className="flex gap-3 p-4 border border-[var(--border)] rounded-xl">
                     <item.icon size={16} className="mt-0.5 shrink-0 text-[var(--text-dim)]" />
@@ -387,9 +408,9 @@ export default function WhitepaperPage() {
               <div className="card p-5 md:p-6">
                 <p className="section-label mb-3">Why transfers are disabled during the curve</p>
                 <p className="text-[14px] md:text-[15px] leading-relaxed text-[var(--text-dim)]">
-                  Before migration, PAGER can only be bought and sold through the bonding curve against HASH. Wallet-to-wallet
-                  transfers are switched off so nobody can sell OTC ahead of the public market or front-run the listing.
-                  Full trading opens only after Uniswap V3 is live.
+                  Before migration, PAGER could only be bought and sold through the bonding curve. Wallet-to-wallet
+                  transfers were switched off so nobody could sell OTC ahead of the public market or front-run the listing.
+                  Full trading opened once Uniswap V3 went live.
                 </p>
               </div>
 
@@ -412,40 +433,51 @@ export default function WhitepaperPage() {
             </Section>
 
             <Section
-              id="mining"
+              id="mascots"
               index="04"
-              title="NFT mining"
-              lead="The 30% mining reserve is not distributed by hand. It stays locked in the contract and becomes available through Inventory NFT staking after the DEX listing."
+              title="The mascot economy"
+              lead="PAGER is already the currency of the mascot market on Base. Every mascot is an ERC-1155 Key, and every payment is in PAGER."
             >
               <div className="card p-5 md:p-6 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_220px] gap-8 items-center">
                 <div className="space-y-4">
-                  <p className="section-label">Mining flow</p>
+                  <p className="section-label">How it works</p>
                   <ol className="space-y-3 text-[14px] md:text-[15px] leading-relaxed">
                     <li className="flex gap-3">
                       <span className="font-bold">1.</span>
-                      <span>Get an eligible item from the Inventory collection.</span>
+                      <span>
+                        Forge a mascot. A paid mascot costs 500 PAGER; free mascots cost nothing. You receive the first
+                        Key and set the mint price.
+                      </span>
                     </li>
                     <li className="flex gap-3">
                       <span className="font-bold">2.</span>
-                      <span>Stake it after migration is complete.</span>
+                      <span>Mint Keys. Buyers pay the price in PAGER: 95% goes to the creator, 5% to the team.</span>
                     </li>
                     <li className="flex gap-3">
                       <span className="font-bold">3.</span>
-                      <span>Mine PAGER from the locked 30% contract reserve.</span>
+                      <span>Trade on the secondary market. A 20% royalty (ERC-2981) goes to the team on every resale.</span>
                     </li>
                   </ol>
                   <p className="text-[13px] text-[var(--text-dim)]">
-                    Rewards depend on the contract rules and the amount of time the NFT is staked. No fixed APY is promised.
+                    Each mascot is capped at 10,000 Keys, and the whole collection at 10,000 mascots. Creators can change
+                    the price at any time — setting it to 0 makes the mascot free to mint.
                   </p>
-                  <a href={gemFunUrl} target="_blank" rel="noopener noreferrer" className="btn btn--primary btn--sm">
-                    Start Mining <ArrowUpRight size={13} />
-                  </a>
+                  <Link href="/mascots" className="btn btn--primary btn--sm">
+                    Explore mascots <ArrowRight size={13} />
+                  </Link>
                 </div>
                 <div className="border border-[var(--border)] rounded-xl p-5 bg-[var(--surface)] text-center space-y-2">
                   <Layers size={20} className="mx-auto text-[var(--text-dim)]" />
-                  <p className="text-3xl font-bold tracking-tight">30%</p>
-                  <p className="section-label">Mining reserve</p>
+                  <p className="text-3xl font-bold tracking-tight">10k</p>
+                  <p className="section-label">Keys per mascot</p>
                 </div>
+              </div>
+
+              <div className="border-l-2 border-[var(--accent)] pl-5 py-1">
+                <p className="text-[15px] leading-relaxed">
+                  A 30% mining reserve is held for future community incentives and NFT-based rewards. Staking is not live
+                  yet; the mascot economy is live now.
+                </p>
               </div>
             </Section>
 
@@ -534,24 +566,24 @@ export default function WhitepaperPage() {
               id="rollout"
               index="07"
               title="Pager rollout"
-              lead="The token becomes useful step by step. The media product works now; the PAGER payment layer comes next."
+              lead="The token becomes useful step by step. The media product and the mascot economy work now; broader rewards come next."
             >
               <div className="space-y-4">
                 {[
                   {
                     stage: "Stage 1 — live",
                     title: "Media layer",
-                    text: "Authors publish stories with NFT mascots. Writing and AI banners are free.",
+                    text: "Authors publish stories with mascot Keys. Writing, AI banners and the PAGER mascot market are live.",
                   },
                   {
                     stage: "Stage 2 — next",
                     title: "PAGER rewards",
-                    text: "PAGER powers ecosystem rewards and on-chain activity across Pager.",
+                    text: "PAGER powers reader and creator rewards across Pager.",
                   },
                   {
-                    stage: "Stage 3 — after DEX",
+                    stage: "Stage 3 — later",
                     title: "Mining & ecosystem",
-                    text: "NFT staking opens, and PAGER becomes the link between readers, authors and Inventory holders.",
+                    text: "Mascot-based rewards open, and PAGER becomes the link between readers, authors and Key holders.",
                   },
                 ].map((item) => (
                   <div
@@ -579,12 +611,22 @@ export default function WhitepaperPage() {
                   <p className="section-label">PAGER contract · Base</p>
                   <p className="font-mono text-[12px] md:text-[13px] break-all leading-relaxed">{tokenAddress}</p>
                 </div>
+                <div className="space-y-2">
+                  <p className="section-label">Mascot Keys contract · Base</p>
+                  <p className="font-mono text-[12px] md:text-[13px] break-all leading-relaxed">{mascotAddress}</p>
+                </div>
                 <div className="flex flex-wrap gap-3">
                   <a href={gemFunUrl} target="_blank" rel="noopener noreferrer" className="btn btn--primary btn--sm">
                     GemFun launch <ArrowUpRight size={13} />
                   </a>
                   <a href={uniswapPoolUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost btn--sm">
                     Uniswap pool <ArrowUpRight size={13} />
+                  </a>
+                  <a href={tokenBasescanUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost btn--sm">
+                    PAGER on Basescan <ArrowUpRight size={13} />
+                  </a>
+                  <a href={mascotBasescanUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost btn--sm">
+                    Mascot contract <ArrowUpRight size={13} />
                   </a>
                   <Link href="/mascots" className="btn btn--ghost btn--sm">
                     Explore mascots <ArrowRight size={13} />

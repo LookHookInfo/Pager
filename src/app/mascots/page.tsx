@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { getContract, readContract, prepareContractCall, toWei } from "thirdweb";
+import { getContract, readContract, prepareContractCall } from "thirdweb";
 import { useActiveAccount, useSendTransaction } from "thirdweb/react";
 import { base } from "thirdweb/chains";
-import { client, MASCOTS_CONTRACT_ADDRESS, MASCOTS_ABI, HASH_TOKEN_ADDRESS } from "@/lib/web3";
+import { client, MASCOTS_CONTRACT_ADDRESS, MASCOTS_ABI, PAGER_TOKEN_ADDRESS } from "@/lib/web3";
 import { ShoppingCart, Loader2, Zap, CheckCircle2, RefreshCw, Info, Trash2, Plus, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getAuthMessage } from "@/lib/auth";
+import { priceToWei } from "@/lib/utils";
 import Navbar from "@/components/Navbar";
 import ProfileForge from "@/components/ProfileForge";
 
@@ -75,7 +76,7 @@ export default function MascotsPage() {
 
       const result = await readContract({
         contract,
-        method: "function getActiveMascots(uint256,uint256) view returns (uint256[], (address,uint256,uint32,uint32,bool)[], uint256)",
+        method: "function getActiveMascots(uint256,uint256) view returns (uint256[], (address,uint256,uint32,bool)[], uint256)",
         params: [0n, 100n],
       });
 
@@ -109,7 +110,7 @@ export default function MascotsPage() {
         const dna = dnaMap.get(numId);
         return {
           id: numId, creator: detail[0], price: detail[1],
-          currentSupply: detail[2], totalSold: detail[3], isActive: detail[4],
+          totalMinted: detail[2], isActive: detail[3],
           metadata: dna
             ? { name: dna.name, image: dna.image_url, voice: dna.voice, personality: dna.personality, physical_desc: dna.physical_desc }
             : { name: `Protocol #${numId}`, image: "/logo-pager.png", voice: "Genome encrypted.", personality: "", physical_desc: "" },
@@ -136,8 +137,8 @@ export default function MascotsPage() {
       const tx = prepareContractCall({ contract, method: "function discardMascot(uint256)", params: [BigInt(tokenId)] });
       sendTransaction(tx, {
         onSuccess: () => {
-          setMascots(prev => prev.map(m => m.id === tokenId ? { ...m, owned: false, totalSold: Number(m.totalSold) - 1 } : m));
           setBusyId(null); setStatusText("");
+          fetchAllMascots();
         },
         onError: (err) => { setBusyId(null); setStatusText(""); setErrorMsg(err.message); },
       });
@@ -148,13 +149,15 @@ export default function MascotsPage() {
     if (!account) return;
     setBusyId(String(tokenId));
     try {
-      const hashContract = getContract({ client, chain: base, address: HASH_TOKEN_ADDRESS });
-      const allowance = await readContract({ contract: hashContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
+      if (price > 0n) {
+        const pagerContract = getContract({ client, chain: base, address: PAGER_TOKEN_ADDRESS });
+        const allowance = await readContract({ contract: pagerContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
 
-      if (allowance < price) {
-        setStatusText("Approving...");
-        const approve = prepareContractCall({ contract: hashContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, BigInt("115792089237316195423570985008687907853269984665640564039457584007913129639935")] });
-        await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        if (allowance < price) {
+          setStatusText("Approving...");
+          const approve = prepareContractCall({ contract: pagerContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, BigInt("115792089237316195423570985008687907853269984665640564039457584007913129639935")] });
+          await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        }
       }
 
       setStatusText("Minting...");
@@ -165,7 +168,7 @@ export default function MascotsPage() {
 
       sendTransaction(mint, {
         onSuccess: () => {
-          setMascots(prev => prev.map(m => m.id === tokenId ? { ...m, owned: true, totalSold: Number(m.totalSold) + 1 } : m));
+          setMascots(prev => prev.map(m => m.id === tokenId ? { ...m, owned: true, totalMinted: Number(m.totalMinted) + 1 } : m));
           setBusyId(null); setStatusText("");
         },
         onError: (err) => { setBusyId(null); setStatusText(""); setErrorMsg(err.message); },
@@ -218,37 +221,46 @@ export default function MascotsPage() {
     if (!forgeData.image_url) errors.push("image");
     if (!forgeData.name) errors.push("name");
     if (!forgeData.personality) errors.push("personality");
-    if (!forgeData.price || +forgeData.price <= 0) errors.push("price");
     if (errors.length) { setForgeErrors(errors); notify("Fill required fields", "error"); return; }
     setForgeErrors([]);
     setIsForging(true);
     try {
       const contract = getContract({ client, chain: base, address: MASCOTS_CONTRACT_ADDRESS, abi: MASCOTS_ABI as any });
-      const hashContract = getContract({ client, chain: base, address: HASH_TOKEN_ADDRESS });
 
-      const tokenId = Number(await readContract({ contract, method: "function nextTokenId() view returns (uint256)", params: [] }));
+      const priceWei = priceToWei(forgeData.price);
 
-      const { error: dbError } = await supabase.from("mascots_dna").upsert([{
-        id: tokenId, name: forgeData.name, personality: forgeData.personality,
-        voice: forgeData.voice || forgeData.personality, physical_desc: forgeData.visual_desc,
-        image_url: forgeData.image_url, creator_address: account.address.toLowerCase(),
-        price: forgeData.price, max_supply: 10000, contract_address: MASCOTS_CONTRACT_ADDRESS.toLowerCase(),
-      }], { onConflict: "id" });
+      if (priceWei > 0n) {
+        const pagerContract = getContract({ client, chain: base, address: PAGER_TOKEN_ADDRESS });
+        const creationFee = await readContract({ contract, method: "function CREATION_FEE() view returns (uint256)", params: [] });
+        const allowance = await readContract({ contract: pagerContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
 
-      if (dbError) throw dbError;
-
-      const creationFee = await readContract({ contract, method: "function CREATION_FEE() view returns (uint256)", params: [] });
-      const allowance = await readContract({ contract: hashContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
-
-      if (allowance < creationFee) {
-        const approve = prepareContractCall({ contract: hashContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, creationFee] });
-        await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        if (allowance < creationFee) {
+          const approve = prepareContractCall({ contract: pagerContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, creationFee] });
+          await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        }
       }
 
-      const tx = prepareContractCall({ contract, method: "function createMascot(uint256)", params: [BigInt(toWei(forgeData.price))] });
+      // Read the token ID as late as possible to minimize the race window
+      // between the read and the actual mint.
+      const tokenId = Number(await readContract({ contract, method: "function nextTokenId() view returns (uint256)", params: [] }));
+
+      const tx = priceWei > 0n
+        ? prepareContractCall({ contract, method: "function createMascot(uint256)", params: [priceWei] })
+        : prepareContractCall({ contract, method: "function createFreeMascot()", params: [] });
       sendTransaction(tx, {
-        onSuccess: () => {
-          notify("Protocol activated!");
+        onSuccess: async () => {
+          // Write DNA only after the mint succeeds, so a rejected transaction
+          // never leaves an orphaned mascots_dna row behind.
+          const { error: dbError } = await supabase.from("mascots_dna").upsert([{
+            id: tokenId, name: forgeData.name, personality: forgeData.personality,
+            voice: forgeData.personality, physical_desc: forgeData.visual_desc,
+            image_url: forgeData.image_url, creator_address: account.address.toLowerCase(),
+            price: priceWei.toString(), max_supply: 10000, contract_address: MASCOTS_CONTRACT_ADDRESS.toLowerCase(),
+          }], { onConflict: "id" });
+
+          if (dbError) notify(`Minted, but DNA save failed: ${dbError.message}`, "error");
+          else notify("Protocol activated!");
+
           notifyTelegram(tokenId);
           setForgeData({ name: "", personality: "", voice: "", visual_desc: "", image_url: "", price: "" });
           fetchAllMascots();
@@ -346,8 +358,8 @@ export default function MascotsPage() {
                   <p className="text-[10px] font-medium text-[var(--text-dim)]">{m.creator.slice(0, 4)}...{m.creator.slice(-4)}</p>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-dim)]">
-                  <span>{m.totalSold} minted</span>
-                  <span className="font-bold text-[var(--text)]">{Math.floor(Number(m.price) / 1e18)} $HASH</span>
+                  <span>{m.totalMinted} minted</span>
+                  <span className="font-bold text-[var(--text)]">{Number(m.price) === 0 ? "FREE" : `${Math.floor(Number(m.price) / 1e18)} $PAGER`}</span>
                 </div>
                 <button onClick={() => handlePurchase(m.id, m.price)} disabled={busyId !== null || m.owned}
                   className={`btn btn--sm btn--full ${m.owned ? "btn--ghost opacity-50" : "btn--primary"}`}>
@@ -381,9 +393,9 @@ export default function MascotsPage() {
                 <h3 className="text-sm font-bold tracking-tight mt-3 text-center">{selectedMascot.metadata.name}</h3>
                 <p className="text-[10px] font-medium text-[var(--text-dim)]">Protocol #{selectedMascot.id}</p>
                 <div className="flex items-center gap-5 mt-4 py-3 border-y border-[var(--border)] w-full justify-center">
-                  <div className="stat"><span className="stat-value">{selectedMascot.totalSold}</span><span className="stat-label">Holders</span></div>
-                  <div className="stat"><span className="stat-value">{priceNum}</span><span className="stat-label">$HASH</span></div>
-                  <div className="stat"><span className="stat-value">{Number(selectedMascot.totalSold)}/{Number(selectedMascot.maxSupply || 10000)}</span><span className="stat-label">Supply</span></div>
+                  <div className="stat"><span className="stat-value">{selectedMascot.totalMinted}</span><span className="stat-label">Holders</span></div>
+                  <div className="stat"><span className="stat-value">{Number(selectedMascot.price) === 0 ? "FREE" : priceNum}</span><span className="stat-label">$PAGER</span></div>
+                  <div className="stat"><span className="stat-value">{Number(selectedMascot.totalMinted)}/{Number(selectedMascot.maxSupply || 10000)}</span><span className="stat-label">Supply</span></div>
                   {articleCount !== null && <div className="stat"><span className="stat-value">{articleCount}</span><span className="stat-label">Stories</span></div>}
                 </div>
                 {!selectedMascot.owned ? (
@@ -402,13 +414,10 @@ export default function MascotsPage() {
                 {selectedMascot.metadata.personality && (
                   <div className="dna-pill dna-pill--personality">{selectedMascot.metadata.personality}</div>
                 )}
-                {selectedMascot.metadata.voice && (
-                  <div className="dna-pill dna-pill--voice">{selectedMascot.metadata.voice}</div>
-                )}
                 {selectedMascot.metadata.physical_desc && (
                   <div className="dna-pill dna-pill--physical">{selectedMascot.metadata.physical_desc}</div>
                 )}
-                {!selectedMascot.metadata.personality && !selectedMascot.metadata.voice && !selectedMascot.metadata.physical_desc && (
+                {!selectedMascot.metadata.personality && !selectedMascot.metadata.physical_desc && (
                   <p className="text-center text-[12px] text-[var(--text-faint)] py-4">No DNA data available.</p>
                 )}
               </div>

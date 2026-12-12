@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { getContract, readContract, prepareContractCall, toWei } from "thirdweb";
+import { getContract, readContract, prepareContractCall } from "thirdweb";
 import { useActiveAccount, useSendTransaction } from "thirdweb/react";
 import { base } from "thirdweb/chains";
-import { client, MASCOTS_CONTRACT_ADDRESS, MASCOTS_ABI, HASH_TOKEN_ADDRESS } from "@/lib/web3";
+import { client, MASCOTS_CONTRACT_ADDRESS, MASCOTS_ABI, PAGER_TOKEN_ADDRESS } from "@/lib/web3";
 import { ShoppingCart, Loader2, Zap, CheckCircle2, RefreshCw, UserCheck, Flame, Trash2, X, AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import { getAuthMessage } from "@/lib/auth";
+import { priceToWei } from "@/lib/utils";
 
 export default function ProfileMascots({ address }: { address: string }) {
   const account = useActiveAccount();
@@ -65,29 +66,29 @@ export default function ProfileMascots({ address }: { address: string }) {
       let ownedData: {
         tokenIds: readonly bigint[];
         balances: readonly bigint[];
-        details: readonly (readonly [string, bigint, number, number, boolean])[];
+        details: readonly (readonly [string, bigint, number, boolean])[];
       } | null = null;
       if (account?.address) {
         try {
           const result = await readContract({
             contract,
-            method: "function getUserMascots(address) view returns (uint256[], uint256[], (address,uint256,uint32,uint32,bool)[])",
+            method: "function getUserMascots(address) view returns (uint256[], uint256[], (address,uint256,uint32,bool)[])",
             params: [account.address],
           });
           ownedData = {
             tokenIds: result[0] as readonly bigint[],
             balances: result[1] as readonly bigint[],
-            details: result[2] as readonly (readonly [string, bigint, number, number, boolean])[],
+            details: result[2] as readonly (readonly [string, bigint, number, boolean])[],
           };
         } catch {}
       }
 
-      const ownedDetailsMap = new Map<number, { balance: bigint; detail: readonly [string, bigint, number, number, boolean] }>();
+      const ownedDetailsMap = new Map<number, { balance: bigint; detail: readonly [string, bigint, number, boolean] }>();
       const ownedTokenIds: number[] = [];
       if (ownedData) {
         for (let i = 0; i < ownedData.tokenIds.length; i++) {
           const id = Number(ownedData.tokenIds[i]);
-          if (ownedData.details[i][4]) {
+          if (ownedData.details[i][3]) {
             ownedTokenIds.push(id);
             ownedDetailsMap.set(id, {
               balance: ownedData.balances[i],
@@ -113,21 +114,21 @@ export default function ProfileMascots({ address }: { address: string }) {
       const ownedIds = mascotIds.filter(id => ownedDetailsMap.has(id));
       const unknownIds = mascotIds.filter(id => !ownedDetailsMap.has(id));
 
-      let unknownKeys = new Map<number, readonly [string, bigint, number, number, boolean]>();
+      let unknownKeys = new Map<number, readonly [string, bigint, number, boolean]>();
       if (unknownIds.length > 0) {
         try {
           const batched = await Promise.allSettled(
             unknownIds.map(id =>
               readContract({
                 contract,
-                method: "function keys(uint256) view returns (address,uint256,uint32,uint32,bool)",
+                method: "function keys(uint256) view returns (address,uint256,uint32,bool)",
                 params: [BigInt(id)],
               })
             )
           );
           batched.forEach((r, i) => {
             if (r.status === "fulfilled") {
-              unknownKeys.set(unknownIds[i], r.value as readonly [string, bigint, number, number, boolean]);
+              unknownKeys.set(unknownIds[i], r.value as readonly [string, bigint, number, boolean]);
             }
           });
         } catch {}
@@ -139,9 +140,9 @@ export default function ProfileMascots({ address }: { address: string }) {
         const dna = mascotMap.get(id)!;
         const cached = ownedDetailsMap.get(id)!;
         const k = cached.detail;
-        const isActive = k[4] && k[0] !== "0x0000000000000000000000000000000000000000";
+        const isActive = k[3] && k[0] !== "0x0000000000000000000000000000000000000000";
         foundMascots.push({
-          id, price: k[1], currentSupply: k[2], totalSold: k[3], maxSupply: 10000n, isActive, creator: k[0],
+          id, price: k[1], totalMinted: k[2], maxSupply: 10000n, isActive, creator: k[0],
           metadata: { name: dna.name, image: dna.image_url, voice: dna.voice, personality: dna.personality, physical_desc: dna.physical_desc },
           owned: cached.balance > 0n,
           isCreator: dna.creator_address?.toLowerCase() === address.toLowerCase(),
@@ -152,10 +153,10 @@ export default function ProfileMascots({ address }: { address: string }) {
         const dna = mascotMap.get(id)!;
         const k = unknownKeys.get(id);
         if (!k) continue;
-        const isActive = k[4] && k[0] !== "0x0000000000000000000000000000000000000000";
+        const isActive = k[3] && k[0] !== "0x0000000000000000000000000000000000000000";
         foundMascots.push({
-          id, price: isActive ? k[1] : BigInt(toWei(dna.price || "101")),
-          currentSupply: k[2], totalSold: k[3], maxSupply: 10000n, isActive, creator: k[0],
+          id, price: isActive ? k[1] : priceToWei(dna.price ?? "0"),
+          totalMinted: k[2], maxSupply: 10000n, isActive, creator: k[0],
           metadata: { name: dna.name, image: dna.image_url, voice: dna.voice, personality: dna.personality, physical_desc: dna.physical_desc },
           owned: false, isCreator: dna.creator_address?.toLowerCase() === address.toLowerCase(),
         });
@@ -228,20 +229,28 @@ export default function ProfileMascots({ address }: { address: string }) {
 
   const handleIgniteMascot = async (tokenId: number, price: bigint) => {
     if (!isOwner) return;
-    setBusyId(String(tokenId)); setStatusText("Approving...");
+    setBusyId(String(tokenId)); setStatusText("Forging...");
     try {
       const contract = getContract({ client, chain: base, address: MASCOTS_CONTRACT_ADDRESS, abi: MASCOTS_ABI as any });
-      const hashContract = getContract({ client, chain: base, address: HASH_TOKEN_ADDRESS });
-      const creationFee = await readContract({ contract, method: "function CREATION_FEE() view returns (uint256)", params: [] });
-      const allowance = await readContract({ contract: hashContract, method: "function allowance(address,address) view returns (uint256)", params: [account?.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
+      const pagerContract = getContract({ client, chain: base, address: PAGER_TOKEN_ADDRESS });
 
-      if (allowance < creationFee) {
+      let tx;
+      if (price > 0n) {
         setStatusText("Approving...");
-        const approve = prepareContractCall({ contract: hashContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, creationFee] });
-        await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        const creationFee = await readContract({ contract, method: "function CREATION_FEE() view returns (uint256)", params: [] });
+        const allowance = await readContract({ contract: pagerContract, method: "function allowance(address,address) view returns (uint256)", params: [account?.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
+
+        if (allowance < creationFee) {
+          setStatusText("Approving...");
+          const approve = prepareContractCall({ contract: pagerContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, creationFee] });
+          await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        }
+        setStatusText("Forging...");
+        tx = prepareContractCall({ contract, method: "function createMascot(uint256)", params: [price] });
+      } else {
+        tx = prepareContractCall({ contract, method: "function createFreeMascot()", params: [] });
       }
-      setStatusText("Forging...");
-      const tx = prepareContractCall({ contract, method: "function createMascot(uint256)", params: [price] });
+
       sendTransaction(tx, {
         onSuccess: () => { setBusyId(null); setStatusText(""); notifyTelegram(tokenId); fetchAuthorMascots(); },
         onError: (err) => { setBusyId(null); setStatusText(""); setErrorMsg(err.message); },
@@ -266,11 +275,13 @@ export default function ProfileMascots({ address }: { address: string }) {
     if (!account) return;
     setBusyId(String(tokenId)); setStatusText("Approving...");
     try {
-      const hashContract = getContract({ client, chain: base, address: HASH_TOKEN_ADDRESS });
-      const allowance = await readContract({ contract: hashContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
-      if (allowance < price) {
-        const approve = prepareContractCall({ contract: hashContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, BigInt("115792089237316195423570985008687907853269984665640564039457584007913129639935")] });
-        await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+      const pagerContract = getContract({ client, chain: base, address: PAGER_TOKEN_ADDRESS });
+      if (price > 0n) {
+        const allowance = await readContract({ contract: pagerContract, method: "function allowance(address,address) view returns (uint256)", params: [account.address as any, MASCOTS_CONTRACT_ADDRESS as any] });
+        if (allowance < price) {
+          const approve = prepareContractCall({ contract: pagerContract, method: "function approve(address,uint256)", params: [MASCOTS_CONTRACT_ADDRESS, BigInt("115792089237316195423570985008687907853269984665640564039457584007913129639935")] });
+          await new Promise((res, rej) => sendTransaction(approve, { onSuccess: res, onError: rej }));
+        }
       }
       setStatusText("Minting...");
       const mint = prepareContractCall({ contract: getContract({ client, chain: base, address: MASCOTS_CONTRACT_ADDRESS, abi: MASCOTS_ABI as any }), method: "function mintKey(uint256)", params: [BigInt(tokenId)] });
@@ -332,10 +343,10 @@ export default function ProfileMascots({ address }: { address: string }) {
             <div className="p-3 flex flex-col flex-1 gap-2">
               <div className="flex items-center justify-between min-h-[20px]">
                 <h4 className="text-[12px] font-bold tracking-tight truncate">{m.metadata.name}</h4>
-                <span className="text-[10px] font-bold text-[var(--text-dim)]">{Math.floor(Number(m.price) / 1e18)} $HASH</span>
+                <span className="text-[10px] font-bold text-[var(--text-dim)]">{Number(m.price) === 0 ? "FREE" : `${Math.floor(Number(m.price) / 1e18)} $PAGER`}</span>
               </div>
               <div className="text-[10px] font-medium text-[var(--text-faint)]">
-                {m.isActive ? `${m.totalSold} / ${Number(m.maxSupply)}` : "Genome"}
+                {m.isActive ? `${m.totalMinted} / ${Number(m.maxSupply)}` : "Genome"}
               </div>
               <div className="flex flex-col gap-1 mt-auto">
                 {isOwner && !m.isActive ? (
@@ -359,7 +370,7 @@ export default function ProfileMascots({ address }: { address: string }) {
                       className="flex-1 btn btn--primary btn--sm">
                       <ShoppingCart size={10} /> Buy
                     </button>
-                    {isOwner && m.totalSold === 0 && (
+                    {isOwner && m.totalMinted <= 1 && (
                       <button onClick={() => handleDeleteProtocol(m.id)} disabled={busyId !== null}
                         className="btn btn--ghost btn--sm !p-1.5 text-[var(--text-faint)] hover:text-[var(--red)]">
                         <Trash2 size={10} />
@@ -388,9 +399,9 @@ export default function ProfileMascots({ address }: { address: string }) {
                 <h3 className="text-sm font-bold tracking-tight mt-3 text-center">{selectedMascot.metadata.name}</h3>
                 <p className="text-[10px] font-medium text-[var(--text-dim)]">Protocol #{selectedMascot.id}</p>
                 <div className="flex items-center gap-5 mt-4 py-3 border-y border-[var(--border)] w-full justify-center">
-                  <div className="stat"><span className="stat-value">{selectedMascot.totalSold}</span><span className="stat-label">Holders</span></div>
-                  <div className="stat"><span className="stat-value">{priceNum}</span><span className="stat-label">$HASH</span></div>
-                  <div className="stat"><span className="stat-value">{Number(selectedMascot.totalSold)}/{Number(selectedMascot.maxSupply || 10000)}</span><span className="stat-label">Supply</span></div>
+                  <div className="stat"><span className="stat-value">{Number(selectedMascot.price) === 0 ? "Free" : selectedMascot.totalMinted}</span><span className="stat-label">Holders</span></div>
+                  <div className="stat"><span className="stat-value">{Number(selectedMascot.price) === 0 ? "FREE" : priceNum}</span><span className="stat-label">$PAGER</span></div>
+                  <div className="stat"><span className="stat-value">{Number(selectedMascot.totalMinted)}/{Number(selectedMascot.maxSupply || 10000)}</span><span className="stat-label">Supply</span></div>
                   {articleCount !== null && <div className="stat"><span className="stat-value">{articleCount}</span><span className="stat-label">Stories</span></div>}
                 </div>
               </div>
@@ -398,13 +409,10 @@ export default function ProfileMascots({ address }: { address: string }) {
                 {selectedMascot.metadata.personality && (
                   <div className="dna-pill dna-pill--personality">{selectedMascot.metadata.personality}</div>
                 )}
-                {selectedMascot.metadata.voice && (
-                  <div className="dna-pill dna-pill--voice">{selectedMascot.metadata.voice}</div>
-                )}
                 {selectedMascot.metadata.physical_desc && (
                   <div className="dna-pill dna-pill--physical">{selectedMascot.metadata.physical_desc}</div>
                 )}
-                {!selectedMascot.metadata.personality && !selectedMascot.metadata.voice && !selectedMascot.metadata.physical_desc && (
+                {!selectedMascot.metadata.personality && !selectedMascot.metadata.physical_desc && (
                   <p className="text-center text-[12px] text-[var(--text-faint)] py-4">No DNA data available.</p>
                 )}
               </div>

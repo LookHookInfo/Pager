@@ -185,12 +185,12 @@ function WritePageInner() {
 
       const result = await readContract({
         contract,
-        method: "function getUserMascots(address) view returns (uint256[], uint256[], (address,uint256,uint32,uint32,bool)[])",
+        method: "function getUserMascots(address) view returns (uint256[], uint256[], (address,uint256,uint32,bool)[])",
         params: [account.address],
       });
 
       const [ownedIds, , details] = result;
-      const activeIds = ownedIds.filter((_, i) => details[i][4]).map(id => Number(id));
+      const activeIds = ownedIds.filter((_, i) => details[i][3]).map(id => Number(id));
 
       if (activeIds.length > 0) {
         const { data: dnas } = await supabase.from("mascots_dna").select("id, name, image_url, personality").in("id", activeIds).eq("contract_address", MASCOTS_CONTRACT_ADDRESS.toLowerCase());

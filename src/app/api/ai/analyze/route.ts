@@ -5,10 +5,9 @@ import { extractJson } from "@/lib/utils";
 
 export const maxDuration = 60;
 
-const DNA_PROMPT = `Analyze this mascot image and return JSON with exactly three fields:
-"personality": 2-3 sentences describing the character's temperament, values, worldview, and analytical style. Who they are at their core.
-"voice": 2-3 sentences describing how the character SPEAKS — unique vocabulary, sentence rhythm, catchphrases, slang, rhetorical style. Must be DISTINCT from personality. Example: "Short punchy sentences. Military jargon. Calls everyone 'soldier'. Ends every take with 'over and out'."
-"visual": Technical visual description for AI image generation. Cover: proportions and silhouette, physical traits (species, colors, facial features), materials and textures, and a rich cinematic environment description for banners.`;
+const DNA_PROMPT = `Analyze this mascot image and return JSON with exactly two fields:
+"personality": 2-3 sentences covering both WHO the character is (temperament, values, worldview, analytical style) and HOW they speak (vocabulary, sentence rhythm, catchphrases, slang).
+"visual": Compact 300-500 character description of the CHARACTER ONLY for AI image generation. Cover silhouette/proportions, species, colors, facial features, materials and clothing. Do NOT describe any environment, background or scene — the atmosphere is chosen separately.`;
 
 /** Fetch image from URL and convert to a base64 data URL that AnyModel's
  *  upstream providers can process (they can't reach IPFS gateways directly). */
@@ -42,9 +41,10 @@ export async function POST(req: Request) {
         maxTokens: 2000,
         timeoutMs: 40000,
       }));
+      const personality = result.personality || "Mysterious entity.";
       return NextResponse.json({
-        personality: result.personality || "Mysterious entity.",
-        voice: result.voice || result.personality || "Cryptic speaker.",
+        personality,
+        voice: personality,
         visual: result.visual || "Default character look.",
       });
     } catch (e) {

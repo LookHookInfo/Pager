@@ -93,42 +93,26 @@ export default function ProfileForge({
             type="number"
             value={forgeData.price}
             onChange={e => set({ price: e.target.value })}
-            placeholder="Price ($HASH)"
+            placeholder="Price ($PAGER) — leave empty for free"
             className={`w-full text-xs font-bold p-2.5 border outline-none bg-gray-50/50 ${forgeErrors.includes("price") ? "border-red-500 bg-red-50/10" : "border-gray-100"}`}
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
           <div className="flex items-center text-[8px] font-black uppercase text-gray-400">
-            <Activity size={9} className="text-blue-500 shrink-0" /> Personality
-            <DnaTooltip label="Personality">
-              Temperament, values, worldview, analytical style. Drives how they think and interpret news.
+            <Activity size={9} className="text-blue-500 shrink-0" /> Character DNA
+            <DnaTooltip label="Character DNA">
+              Who the mascot is AND how it speaks: temperament, values, worldview, vocabulary, rhythm, catchphrases.
             </DnaTooltip>
           </div>
           <textarea
             value={forgeData.personality}
             onChange={e => set({ personality: e.target.value })}
-            placeholder="Cynical Bitcoin maxi. Trusts on-chain data."
-            rows={3}
+            placeholder="Cynical Bitcoin maxi who speaks in short noir sentences."
+            rows={4}
             className={`w-full text-[11px] p-2 border outline-none transition-colors resize-none ${forgeErrors.includes("personality") ? "border-red-500 bg-red-50/10" : "border-gray-100 bg-gray-50/50"}`}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <div className="flex items-center text-[8px] font-black uppercase text-gray-400">
-            <Activity size={9} className="text-purple-500 shrink-0" /> Voice
-            <DnaTooltip label="Voice">
-              Vocabulary, sentence rhythm, catchphrases, slang. How they SPEAK — not who they ARE.
-            </DnaTooltip>
-          </div>
-          <textarea
-            value={forgeData.voice}
-            onChange={e => set({ voice: e.target.value })}
-            placeholder="Noir detective. Calls everyone kid."
-            rows={3}
-            className={`w-full text-[11px] p-2 border outline-none transition-colors resize-none ${forgeErrors.includes("voice") ? "border-red-500 bg-red-50/10" : "border-gray-100 bg-gray-50/50"}`}
           />
         </div>
 
@@ -136,14 +120,14 @@ export default function ProfileForge({
           <div className="flex items-center text-[8px] font-black uppercase text-gray-400">
             <EyeIcon size={9} className="text-green-500 shrink-0" /> Physical DNA
             <DnaTooltip label="Physical DNA">
-              Silhouette, colors, clothing, build, environment. Describes how the mascot LOOKS in AI banners.
+              Character only: silhouette, species, colors, clothing, textures. No environment — the banner atmosphere is chosen separately.
             </DnaTooltip>
           </div>
           <textarea
             value={forgeData.visual_desc}
             onChange={e => set({ visual_desc: e.target.value })}
             placeholder="Tall lanky humanoid. Silver skin. Trench coat."
-            rows={3}
+            rows={4}
             className="w-full text-[11px] p-2 border border-gray-100 outline-none bg-gray-50/50 resize-none"
           />
         </div>

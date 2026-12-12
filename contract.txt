@@ -1,7 +1,18 @@
-0xD67EFC8C562000a4d17155091B574d6A5BB91B31 контракт.
+PagerMascotKeysV3 — PAGER token, free mascots supported.
+Deploy on Base. Constructor: (address _pagerToken, address _teamWallet, string _baseURI).
+Source also lives in contracts/PagerMascotKeysV3.sol. ABI will be added here after compilation.
+
+DEPLOY PARAMETERS (Base mainnet):
+  _pagerToken = 0x31cf45b15c17befa20f8e031a935daa398568e40   // PAGER (ERC-20, 18 decimals)
+  _teamWallet = 0x39adfb3eb6ff7F56bd5C09c62B4AB1d61997193A   // same as V2; receives creation fee, 5% mint fee, discards, 20% royalties
+  _baseURI    = https://pager.lookhook.info/api/metadata/     // same as V2; uri(id) => <baseURI><id>.json
+
+  PAGER token: name "Pager", symbol "PAGER", decimals 18. Creator must approve CREATION_FEE (500 PAGER) before createMascot.
+  _baseURI must end with "/" (V3 concatenates baseURI + id + ".json").
+  After deploy: update MASCOTS_CONTRACT_ADDRESS in src/lib/web3.ts to the new V3 address so /api/metadata/[slug] resolves DNA.
 
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.34;
+pragma solidity ^0.8.24;
 
 import "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
@@ -10,22 +21,42 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/utils/Strings.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
+/**
+ * PagerMascotKeysV3
+ * -----------------
+ * ERC-1155 mascot keys on Base.
+ *
+ * Changes vs V2:
+ *  - Payments use the PAGER token instead of HASH.
+ *  - Free mascots: `createFreeMascot()` costs nothing and `price == 0` means
+ *    anyone can mint with no payment. `setPrice()` can turn a mascot paid/free.
+ *  - A single supply counter (`totalMinted`) replaces the duplicated
+ *    `currentSupply` / `totalSold` pair.
+ *  - `deleteMascot` is only allowed before any key is sold (`totalMinted == 1`).
+ *  - Dead surface removed (getAllMascots, batchGetKeys, batchHasBalance,
+ *    getUserMascotsCompact, getUserMascotCount, withdrawETH).
+ */
+contract PagerMascotKeysV3 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
     using Strings for uint256;
 
-    uint256 public constant MAX_SUPPLY = 10000;
-    uint96 public constant ROYALTY_BPS = 2000;
-    uint256 public constant CREATION_FEE = 500 * 10**18;
-    IERC20 public immutable hashToken;
+    uint256 public constant MAX_SUPPLY = 10_000;      // keys per mascot
+    uint256 public constant MAX_MASCOTS = 10_000;     // total mascots
+    // Start IDs high so they never collide with V2 rows (mascots_dna is keyed by id).
+    uint256 public constant TOKEN_ID_OFFSET = 1_000_000;
+    uint96 public constant ROYALTY_BPS = 2000;        // 20% ERC-2981
+    uint256 public constant TEAM_FEE_BPS = 500;       // 5% of each mint
+    uint256 public constant BPS_DENOMINATOR = 10_000;
+    uint256 public constant CREATION_FEE = 500 ether; // 500 PAGER
+
+    IERC20 public immutable pagerToken;
 
     string public name = "Pager Mascot Keys";
     string public symbol = "PMK";
 
     struct MascotKey {
         address creator;
-        uint256 price;
-        uint32 currentSupply;
-        uint32 totalSold;
+        uint256 price;        // in PAGER wei; 0 = free mascot
+        uint32 totalMinted;   // includes the creator's first key
         bool exists;
     }
 
@@ -42,22 +73,23 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
     mapping(address => mapping(uint256 => bool)) private userTokenExists;
 
     event CreationFeePaid(address indexed creator, uint256 amount);
-    event MascotCreated(uint256 indexed tokenId, address indexed creator, uint256 price);
+    event MascotCreated(uint256 indexed tokenId, address indexed creator, uint256 price, bool isFreeMascot);
     event MascotMinted(uint256 indexed tokenId, address indexed buyer);
     event MascotDiscarded(uint256 indexed tokenId, address indexed user);
     event MascotDeleted(uint256 indexed tokenId);
     event PriceUpdated(uint256 indexed tokenId, uint256 newPrice);
 
-    constructor(address _hashToken, address _teamWallet, string memory _baseURI)
+    constructor(address _pagerToken, address _teamWallet, string memory _baseURI)
         ERC1155("")
         Ownable(msg.sender)
     {
-        require(_hashToken != address(0), "Invalid token");
+        require(_pagerToken != address(0), "Invalid token");
         require(_teamWallet != address(0), "Invalid wallet");
 
-        hashToken = IERC20(_hashToken);
+        pagerToken = IERC20(_pagerToken);
         teamWallet = _teamWallet;
         baseURI = _baseURI;
+        nextTokenId = TOKEN_ID_OFFSET;
         _setDefaultRoyalty(_teamWallet, ROYALTY_BPS);
     }
 
@@ -65,39 +97,51 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
     // CORE
     // =====================================================
 
-    function createMascot(uint256 _price) external {
-        require(hashToken.transferFrom(msg.sender, teamWallet, CREATION_FEE), "Creation fee failed");
+    /// @notice Create a paid mascot. Charges CREATION_FEE in PAGER.
+    function createMascot(uint256 _price) external nonReentrant {
+        require(_price > 0, "Use createFreeMascot");
+        require(pagerToken.transferFrom(msg.sender, teamWallet, CREATION_FEE), "Creation fee failed");
         emit CreationFeePaid(msg.sender, CREATION_FEE);
+        _create(msg.sender, _price);
+    }
+
+    /// @notice Create a free mascot: no creation fee, price 0, free to mint.
+    function createFreeMascot() external nonReentrant {
+        _create(msg.sender, 0);
+    }
+
+    function _create(address creator, uint256 price) private {
+        require(nextTokenId < TOKEN_ID_OFFSET + MAX_MASCOTS, "Max mascots");
 
         uint256 tokenId = nextTokenId++;
 
         keys[tokenId] = MascotKey({
-            creator: msg.sender,
-            price: _price,
-            currentSupply: 1,
-            totalSold: 0,
+            creator: creator,
+            price: price,
+            totalMinted: 1,
             exists: true
         });
 
         allTokenIds.push(tokenId);
-        _mint(msg.sender, tokenId, 1, "");
+        _mint(creator, tokenId, 1, "");
 
-        emit MascotCreated(tokenId, msg.sender, _price);
+        emit MascotCreated(tokenId, creator, price, price == 0);
     }
 
     function mintKey(uint256 _tokenId) external nonReentrant {
         MascotKey storage k = keys[_tokenId];
         require(k.exists, "Not exist");
-        require(k.currentSupply < MAX_SUPPLY, "Sold out");
+        require(k.totalMinted < MAX_SUPPLY, "Sold out");
 
-        uint256 teamFee = (k.price * 5) / 100;
-        uint256 creatorShare = k.price - teamFee;
+        if (k.price > 0) {
+            uint256 teamFee = (k.price * TEAM_FEE_BPS) / BPS_DENOMINATOR;
+            uint256 creatorShare = k.price - teamFee;
 
-        require(hashToken.transferFrom(msg.sender, teamWallet, teamFee), "Team fee");
-        require(hashToken.transferFrom(msg.sender, k.creator, creatorShare), "Creator fee");
+            require(pagerToken.transferFrom(msg.sender, teamWallet, teamFee), "Team fee");
+            require(pagerToken.transferFrom(msg.sender, k.creator, creatorShare), "Creator fee");
+        }
 
-        k.currentSupply++;
-        k.totalSold++;
+        k.totalMinted++;
         _mint(msg.sender, _tokenId, 1, "");
 
         emit MascotMinted(_tokenId, msg.sender);
@@ -109,57 +153,36 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
         emit MascotDiscarded(_tokenId, msg.sender);
     }
 
+    /// @notice Creator can change the price at any time. `0` makes it free.
     function setPrice(uint256 _tokenId, uint256 _newPrice) external {
-        require(keys[_tokenId].exists, "Not exist");
-        require(keys[_tokenId].creator == msg.sender, "Only creator");
-        keys[_tokenId].price = _newPrice;
+        MascotKey storage k = keys[_tokenId];
+        require(k.exists, "Not exist");
+        require(k.creator == msg.sender, "Only creator");
+        k.price = _newPrice;
         emit PriceUpdated(_tokenId, _newPrice);
     }
 
+    /// @notice Owner can delete a mascot before any key is sold.
     function deleteMascot(uint256 _tokenId) external onlyOwner {
-        require(keys[_tokenId].exists, "Already deleted");
+        MascotKey storage k = keys[_tokenId];
+        require(k.exists, "Already deleted");
+        require(k.totalMinted == 1, "Keys sold");
 
-        keys[_tokenId].exists = false;
+        k.exists = false;
         _removeFromAllTokens(_tokenId);
 
         emit MascotDeleted(_tokenId);
     }
 
     // =====================================================
-    // OPTIMIZED VIEWS
+    // VIEWS
     // =====================================================
 
-    function getAllMascots(uint256 offset, uint256 limit)
-        external
-        view
-        returns (
-            uint256[] memory tokenIds,
-            MascotKey[] memory details,
-            uint256 total
-        )
-    {
-        total = allTokenIds.length;
-
-        if (offset >= total) {
-            return (new uint256[](0), new MascotKey[](0), total);
-        }
-
-        uint256 end = offset + limit > total ? total : offset + limit;
-        uint256 len = end - offset;
-
-        tokenIds = new uint256[](len);
-        details = new MascotKey[](len);
-
-        for (uint256 i = 0; i < len; i++) {
-            tokenIds[i] = allTokenIds[offset + i];
-            details[i] = keys[tokenIds[i]];
-        }
-
-        return (tokenIds, details, total);
+    function isFree(uint256 _tokenId) external view returns (bool) {
+        return keys[_tokenId].exists && keys[_tokenId].price == 0;
     }
 
-    /// @notice Returns ONLY active (non-deleted) mascots — saves client-side filtering
-    /// @dev Skips deleted tokens on-chain so frontend gets clean data
+    /// @notice Active (non-deleted) mascots with details, paginated.
     function getActiveMascots(uint256 offset, uint256 limit)
         external
         view
@@ -171,7 +194,6 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
     {
         uint256 total = allTokenIds.length;
 
-        // First pass: count active tokens
         uint256 activeCount = 0;
         for (uint256 i = 0; i < total; i++) {
             if (keys[allTokenIds[i]].exists) {
@@ -184,7 +206,6 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
             return (new uint256[](0), new MascotKey[](0), activeCount);
         }
 
-        // Second pass: collect the requested slice of active tokens
         uint256 end = offset + limit > activeCount ? activeCount : offset + limit;
         uint256 len = end - offset;
 
@@ -209,37 +230,7 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
         return (tokenIds, details, activeCount);
     }
 
-    /// @notice Batch read keys for multiple tokenIds — saves N individual RPC calls
-    function batchGetKeys(uint256[] calldata _tokenIds)
-        external
-        view
-        returns (MascotKey[] memory)
-    {
-        uint256 len = _tokenIds.length;
-        MascotKey[] memory result = new MascotKey[](len);
-        for (uint256 i = 0; i < len; i++) {
-            result[i] = keys[_tokenIds[i]];
-        }
-        return result;
-    }
-
-    /// @notice Batch check ownership for a user across multiple tokenIds
-    /// @return owned True if user has at least 1 of each tokenId
-    function batchHasBalance(address _owner, uint256[] calldata _tokenIds)
-        external
-        view
-        returns (bool[] memory)
-    {
-        uint256 len = _tokenIds.length;
-        bool[] memory result = new bool[](len);
-        for (uint256 i = 0; i < len; i++) {
-            result[i] = balanceOf(_owner, _tokenIds[i]) > 0;
-        }
-        return result;
-    }
-
-    /// @notice Returns user mascots with full details AND batch balances
-    /// @dev Uses ERC1155 balanceOf internally — single RPC for all data
+    /// @notice Everything a wallet holds: token IDs, balances and mascot details.
     function getUserMascots(address _owner)
         external
         view
@@ -265,37 +256,8 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
         return (tokenIds, balances, details);
     }
 
-    /// @notice One-call: get user's owned mascots + their active keys + balances
-    /// @dev Frontend no longer needs separate batchGetKeys or batchHasBalance calls
-    function getUserMascotsCompact(address _owner)
-        external
-        view
-        returns (
-            uint256[] memory tokenIds,
-            uint256[] memory balances,
-            MascotKey[] memory details,
-            uint256 count
-        )
-    {
-        uint256[] storage list = userTokens[_owner];
-        uint256 len = list.length;
-        count = len;
-
-        tokenIds = new uint256[](len);
-        balances = new uint256[](len);
-        details = new MascotKey[](len);
-
-        for (uint256 i = 0; i < len; i++) {
-            tokenIds[i] = list[i];
-            balances[i] = balanceOf(_owner, list[i]);
-            details[i] = keys[list[i]];
-        }
-
-        return (tokenIds, balances, details, count);
-    }
-
-    function getUserMascotCount(address _owner) external view returns (uint256) {
-        return userTokens[_owner].length;
+    function totalMascots() external view returns (uint256) {
+        return allTokenIds.length;
     }
 
     // =====================================================
@@ -327,11 +289,6 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
         require(_newWallet != address(0), "Invalid address");
         teamWallet = _newWallet;
         _setDefaultRoyalty(_newWallet, ROYALTY_BPS);
-    }
-
-    function withdrawETH() external onlyOwner {
-        (bool success, ) = payable(owner()).call{value: address(this).balance}("");
-        require(success, "ETH transfer failed");
     }
 
     // =====================================================
@@ -399,13 +356,17 @@ contract PagerMascotKeysV2 is ERC1155, Ownable, ERC2981, ReentrancyGuard {
 
 
 
-abi
+
+
+
+ABI 
+
 [
 	{
 		"inputs": [
 			{
 				"internalType": "address",
-				"name": "_hashToken",
+				"name": "_pagerToken",
 				"type": "address"
 			},
 			{
@@ -679,6 +640,12 @@ abi
 				"internalType": "uint256",
 				"name": "price",
 				"type": "uint256"
+			},
+			{
+				"indexed": false,
+				"internalType": "bool",
+				"name": "isFreeMascot",
+				"type": "bool"
 			}
 		],
 		"name": "MascotCreated",
@@ -868,7 +835,33 @@ abi
 	},
 	{
 		"inputs": [],
+		"name": "BPS_DENOMINATOR",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
 		"name": "CREATION_FEE",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "MAX_MASCOTS",
 		"outputs": [
 			{
 				"internalType": "uint256",
@@ -900,6 +893,32 @@ abi
 				"internalType": "uint96",
 				"name": "",
 				"type": "uint96"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "TEAM_FEE_BPS",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "TOKEN_ID_OFFSET",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
 			}
 		],
 		"stateMutability": "view",
@@ -986,76 +1005,6 @@ abi
 		"type": "function"
 	},
 	{
-		"inputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "_tokenIds",
-				"type": "uint256[]"
-			}
-		],
-		"name": "batchGetKeys",
-		"outputs": [
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "",
-				"type": "tuple[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			},
-			{
-				"internalType": "uint256[]",
-				"name": "_tokenIds",
-				"type": "uint256[]"
-			}
-		],
-		"name": "batchHasBalance",
-		"outputs": [
-			{
-				"internalType": "bool[]",
-				"name": "",
-				"type": "bool[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
 		"inputs": [],
 		"name": "collectionMetadata",
 		"outputs": [
@@ -1079,6 +1028,13 @@ abi
 			}
 		],
 		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "createFreeMascot",
+		"outputs": [],
+		"stateMutability": "nonpayable",
 		"type": "function"
 	},
 	{
@@ -1154,12 +1110,7 @@ abi
 					},
 					{
 						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
+						"name": "totalMinted",
 						"type": "uint32"
 					},
 					{
@@ -1168,93 +1119,13 @@ abi
 						"type": "bool"
 					}
 				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
+				"internalType": "struct PagerMascotKeysV3.MascotKey[]",
 				"name": "details",
 				"type": "tuple[]"
 			},
 			{
 				"internalType": "uint256",
 				"name": "totalActive",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "uint256",
-				"name": "offset",
-				"type": "uint256"
-			},
-			{
-				"internalType": "uint256",
-				"name": "limit",
-				"type": "uint256"
-			}
-		],
-		"name": "getAllMascots",
-		"outputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "tokenIds",
-				"type": "uint256[]"
-			},
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "details",
-				"type": "tuple[]"
-			},
-			{
-				"internalType": "uint256",
-				"name": "total",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			}
-		],
-		"name": "getUserMascotCount",
-		"outputs": [
-			{
-				"internalType": "uint256",
-				"name": "",
 				"type": "uint256"
 			}
 		],
@@ -1295,12 +1166,7 @@ abi
 					},
 					{
 						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
+						"name": "totalMinted",
 						"type": "uint32"
 					},
 					{
@@ -1309,83 +1175,9 @@ abi
 						"type": "bool"
 					}
 				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
+				"internalType": "struct PagerMascotKeysV3.MascotKey[]",
 				"name": "details",
 				"type": "tuple[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			}
-		],
-		"name": "getUserMascotsCompact",
-		"outputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "tokenIds",
-				"type": "uint256[]"
-			},
-			{
-				"internalType": "uint256[]",
-				"name": "balances",
-				"type": "uint256[]"
-			},
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "details",
-				"type": "tuple[]"
-			},
-			{
-				"internalType": "uint256",
-				"name": "count",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [],
-		"name": "hashToken",
-		"outputs": [
-			{
-				"internalType": "contract IERC20",
-				"name": "",
-				"type": "address"
 			}
 		],
 		"stateMutability": "view",
@@ -1419,6 +1211,25 @@ abi
 		"inputs": [
 			{
 				"internalType": "uint256",
+				"name": "_tokenId",
+				"type": "uint256"
+			}
+		],
+		"name": "isFree",
+		"outputs": [
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
 				"name": "",
 				"type": "uint256"
 			}
@@ -1437,12 +1248,7 @@ abi
 			},
 			{
 				"internalType": "uint32",
-				"name": "currentSupply",
-				"type": "uint32"
-			},
-			{
-				"internalType": "uint32",
-				"name": "totalSold",
+				"name": "totalMinted",
 				"type": "uint32"
 			},
 			{
@@ -1499,6 +1305,19 @@ abi
 		"outputs": [
 			{
 				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "pagerToken",
+		"outputs": [
+			{
+				"internalType": "contract IERC20",
 				"name": "",
 				"type": "address"
 			}
@@ -1729,6 +1548,19 @@ abi
 		"type": "function"
 	},
 	{
+		"inputs": [],
+		"name": "totalMascots",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
 		"inputs": [
 			{
 				"internalType": "address",
@@ -1758,13 +1590,6 @@ abi
 			}
 		],
 		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [],
-		"name": "withdrawETH",
-		"outputs": [],
-		"stateMutability": "nonpayable",
 		"type": "function"
 	}
 ]

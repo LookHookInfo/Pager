@@ -1,5 +1,6 @@
 import { normalizeIpfs } from "@/lib/ipfs";
 import { getSiteUrl, shortAddress } from "@/lib/site";
+import { formatPagerPrice, priceToWei } from "@/lib/utils";
 
 export interface MascotNotifyData {
   tokenId: number | string;
@@ -17,11 +18,9 @@ const escapeHtml = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-/** DB `price` хранится как целое число ($HASH); старые строки могут содержать wei. */
+/** DB `price` is stored as wei; older rows may hold whole-token values. */
 function formatPrice(raw: string | number): string {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return "?";
-  return n >= 1e18 ? String(Math.floor(n / 1e18)) : String(n);
+  return priceToWei(raw) > 0n ? `${formatPagerPrice(raw)} $PAGER` : "FREE";
 }
 
 export function formatMascotMessage(d: MascotNotifyData): string {
@@ -34,7 +33,7 @@ export function formatMascotMessage(d: MascotNotifyData): string {
     "⚡ NEW MASCOT · PAGER",
     "",
     `<b>${name}</b> · Mascot 🐣 #${d.tokenId}`,
-    `💵 Price: <b>${formatPrice(d.price)} $HASH</b>`,
+    `💵 Price: <b>${formatPrice(d.price)}</b>`,
   ];
   if (desc) lines.push(`🧬 ${escapeHtml(desc)}`);
   lines.push("");

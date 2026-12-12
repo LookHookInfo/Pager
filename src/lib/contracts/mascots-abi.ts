@@ -1,11 +1,11 @@
-// PagerMascotKeysV2 (ERC-1155) contract ABI on Base.
-// Extracted from lib/web3.ts to keep contract definitions separate.
+// PagerMascotKeysV3 (ERC-1155) contract ABI on Base.
+// Mirrored from contract.txt (deployed at 0x2C09C349541d8a4D8A5Dc8A0dfa35dd1fa3B3bc6).
 export const MASCOTS_ABI = [
 	{
 		"inputs": [
 			{
 				"internalType": "address",
-				"name": "_hashToken",
+				"name": "_pagerToken",
 				"type": "address"
 			},
 			{
@@ -279,6 +279,12 @@ export const MASCOTS_ABI = [
 				"internalType": "uint256",
 				"name": "price",
 				"type": "uint256"
+			},
+			{
+				"indexed": false,
+				"internalType": "bool",
+				"name": "isFreeMascot",
+				"type": "bool"
 			}
 		],
 		"name": "MascotCreated",
@@ -468,7 +474,33 @@ export const MASCOTS_ABI = [
 	},
 	{
 		"inputs": [],
+		"name": "BPS_DENOMINATOR",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
 		"name": "CREATION_FEE",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "MAX_MASCOTS",
 		"outputs": [
 			{
 				"internalType": "uint256",
@@ -500,6 +532,32 @@ export const MASCOTS_ABI = [
 				"internalType": "uint96",
 				"name": "",
 				"type": "uint96"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "TEAM_FEE_BPS",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "TOKEN_ID_OFFSET",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
 			}
 		],
 		"stateMutability": "view",
@@ -586,76 +644,6 @@ export const MASCOTS_ABI = [
 		"type": "function"
 	},
 	{
-		"inputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "_tokenIds",
-				"type": "uint256[]"
-			}
-		],
-		"name": "batchGetKeys",
-		"outputs": [
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "",
-				"type": "tuple[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			},
-			{
-				"internalType": "uint256[]",
-				"name": "_tokenIds",
-				"type": "uint256[]"
-			}
-		],
-		"name": "batchHasBalance",
-		"outputs": [
-			{
-				"internalType": "bool[]",
-				"name": "",
-				"type": "bool[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
 		"inputs": [],
 		"name": "collectionMetadata",
 		"outputs": [
@@ -679,6 +667,13 @@ export const MASCOTS_ABI = [
 			}
 		],
 		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "createFreeMascot",
+		"outputs": [],
+		"stateMutability": "nonpayable",
 		"type": "function"
 	},
 	{
@@ -754,12 +749,7 @@ export const MASCOTS_ABI = [
 					},
 					{
 						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
+						"name": "totalMinted",
 						"type": "uint32"
 					},
 					{
@@ -768,93 +758,13 @@ export const MASCOTS_ABI = [
 						"type": "bool"
 					}
 				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
+				"internalType": "struct PagerMascotKeysV3.MascotKey[]",
 				"name": "details",
 				"type": "tuple[]"
 			},
 			{
 				"internalType": "uint256",
 				"name": "totalActive",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "uint256",
-				"name": "offset",
-				"type": "uint256"
-			},
-			{
-				"internalType": "uint256",
-				"name": "limit",
-				"type": "uint256"
-			}
-		],
-		"name": "getAllMascots",
-		"outputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "tokenIds",
-				"type": "uint256[]"
-			},
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "details",
-				"type": "tuple[]"
-			},
-			{
-				"internalType": "uint256",
-				"name": "total",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			}
-		],
-		"name": "getUserMascotCount",
-		"outputs": [
-			{
-				"internalType": "uint256",
-				"name": "",
 				"type": "uint256"
 			}
 		],
@@ -895,12 +805,7 @@ export const MASCOTS_ABI = [
 					},
 					{
 						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
+						"name": "totalMinted",
 						"type": "uint32"
 					},
 					{
@@ -909,83 +814,9 @@ export const MASCOTS_ABI = [
 						"type": "bool"
 					}
 				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
+				"internalType": "struct PagerMascotKeysV3.MascotKey[]",
 				"name": "details",
 				"type": "tuple[]"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [
-			{
-				"internalType": "address",
-				"name": "_owner",
-				"type": "address"
-			}
-		],
-		"name": "getUserMascotsCompact",
-		"outputs": [
-			{
-				"internalType": "uint256[]",
-				"name": "tokenIds",
-				"type": "uint256[]"
-			},
-			{
-				"internalType": "uint256[]",
-				"name": "balances",
-				"type": "uint256[]"
-			},
-			{
-				"components": [
-					{
-						"internalType": "address",
-						"name": "creator",
-						"type": "address"
-					},
-					{
-						"internalType": "uint256",
-						"name": "price",
-						"type": "uint256"
-					},
-					{
-						"internalType": "uint32",
-						"name": "currentSupply",
-						"type": "uint32"
-					},
-					{
-						"internalType": "uint32",
-						"name": "totalSold",
-						"type": "uint32"
-					},
-					{
-						"internalType": "bool",
-						"name": "exists",
-						"type": "bool"
-					}
-				],
-				"internalType": "struct PagerMascotKeysV2.MascotKey[]",
-				"name": "details",
-				"type": "tuple[]"
-			},
-			{
-				"internalType": "uint256",
-				"name": "count",
-				"type": "uint256"
-			}
-		],
-		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [],
-		"name": "hashToken",
-		"outputs": [
-			{
-				"internalType": "contract IERC20",
-				"name": "",
-				"type": "address"
 			}
 		],
 		"stateMutability": "view",
@@ -1019,6 +850,25 @@ export const MASCOTS_ABI = [
 		"inputs": [
 			{
 				"internalType": "uint256",
+				"name": "_tokenId",
+				"type": "uint256"
+			}
+		],
+		"name": "isFree",
+		"outputs": [
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
 				"name": "",
 				"type": "uint256"
 			}
@@ -1037,12 +887,7 @@ export const MASCOTS_ABI = [
 			},
 			{
 				"internalType": "uint32",
-				"name": "currentSupply",
-				"type": "uint32"
-			},
-			{
-				"internalType": "uint32",
-				"name": "totalSold",
+				"name": "totalMinted",
 				"type": "uint32"
 			},
 			{
@@ -1099,6 +944,19 @@ export const MASCOTS_ABI = [
 		"outputs": [
 			{
 				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "pagerToken",
+		"outputs": [
+			{
+				"internalType": "contract IERC20",
 				"name": "",
 				"type": "address"
 			}
@@ -1329,6 +1187,19 @@ export const MASCOTS_ABI = [
 		"type": "function"
 	},
 	{
+		"inputs": [],
+		"name": "totalMascots",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
 		"inputs": [
 			{
 				"internalType": "address",
@@ -1358,13 +1229,6 @@ export const MASCOTS_ABI = [
 			}
 		],
 		"stateMutability": "view",
-		"type": "function"
-	},
-	{
-		"inputs": [],
-		"name": "withdrawETH",
-		"outputs": [],
-		"stateMutability": "nonpayable",
 		"type": "function"
 	}
 ];

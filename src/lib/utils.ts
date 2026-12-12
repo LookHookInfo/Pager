@@ -2,6 +2,32 @@
  * Shared utility functions used across API routes and pages.
  */
 
+const WEI_PER_TOKEN = 10n ** 18n;
+
+/**
+ * Normalizes a stored mascot price to wei.
+ * Older DB rows stored whole tokens (e.g. "100"); newer rows store wei.
+ * Values >= 1e18 are treated as wei, smaller integers as whole tokens.
+ */
+export function priceToWei(price: string | number | bigint | null | undefined): bigint {
+  if (price === null || price === undefined || price === "") return 0n;
+  if (typeof price === "bigint") return price;
+  const raw = String(price).trim();
+  if (!raw) return 0n;
+  if (/^\d+$/.test(raw)) {
+    const n = BigInt(raw);
+    return n >= WEI_PER_TOKEN ? n : n * WEI_PER_TOKEN;
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0n;
+  return BigInt(Math.round(n * Number(WEI_PER_TOKEN)));
+}
+
+/** Formats a stored price (whole tokens or wei) as a whole-token string. */
+export function formatPagerPrice(price: string | number | bigint | null | undefined): string {
+  return (priceToWei(price) / WEI_PER_TOKEN).toString();
+}
+
 /** Strip HTML tags from a string, returning plain text. Safe for null/undefined input. */
 export function stripHtml(html: string | null | undefined): string {
   if (!html) return "";
