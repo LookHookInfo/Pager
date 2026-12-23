@@ -8,15 +8,15 @@
 
 /** Primary text model for all LLM calls (rewrites, translations, analysis). */
 export const ANYMODEL_TEXT_MODEL = () =>
-  process.env.ANYMODEL_TEXT_MODEL?.trim() || "ag/gemini-3-flash";
+  process.env.ANYMODEL_TEXT_MODEL?.trim() || "xai/grok-4.20-0309-non-reasoning";
 
 /**
  * Fallback text model — used when the primary returns 429/5xx/timeout.
- * Falls back to gemini-2.5-flash-lite if the primary text model is
- * rate-limited. gpt-5.4-mini is no longer served by the gateway (404).
+ * Verified working on the AnyModel gateway (2026-12); Gemini gc/ag tiers were
+ * returning long 429 unavailability windows, so Grok is the reliable default.
  */
 export const ANYMODEL_FALLBACK_TEXT_MODEL = () =>
-  process.env.ANYMODEL_FALLBACK_TEXT_MODEL?.trim() || "ag/gemini-2.5-flash-lite";
+  process.env.ANYMODEL_FALLBACK_TEXT_MODEL?.trim() || "xai/grok-4.20-0309-reasoning";
 
 /**
  * Banner / image generation model — primary engine.
