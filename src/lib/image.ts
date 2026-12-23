@@ -214,42 +214,55 @@ async function rawAnyModelImage(
     if (dataUrl) body.image = dataUrl;
   }
 
-  const res = await fetch("https://anymodel.org/v1/images/generations", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${opts.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(opts.timeoutMs),
-  });
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const res = await fetch("https://anymodel.org/v1/images/generations", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${opts.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(opts.timeoutMs),
+    });
 
-  if (!res.ok) {
-    const err = await res.text().catch(() => "unknown");
-    const hint =
-      res.status === 402
-        ? " — AnyModel balance empty (top up in cabinet)"
-        : res.status === 401
-          ? " — AnyModel key invalid/revoked"
-            : res.status === 404 || res.status === 406
-              ? " — image model not found/unsupported"
-              : "";
-    aiWarn("image.raw", `${target} HTTP ${res.status}: ${err.slice(0, 220)}${hint}`);
-    const e = new Error(`AnyModel image error (${res.status})`) as Error & { status?: number };
-    e.status = res.status;
-    throw e;
+    if (!res.ok) {
+      const err = await res.text().catch(() => "unknown");
+      const retryable = [408, 409, 425, 429, 500, 502, 503, 504].includes(res.status);
+      if (retryable && attempt < maxAttempts - 1) {
+        const retryMatch = err.match(/retry in\s+(\d+)s/i);
+        const waitMs = Math.min(15000, Math.max(3000, ((retryMatch ? Number(retryMatch[1]) : 0) || (attempt + 1) * 4) * 1000));
+        aiWarn("image.raw", `${target} HTTP ${res.status}, retrying in ${Math.round(waitMs / 1000)}s`);
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      const hint =
+        res.status === 402
+          ? " — AnyModel balance empty (top up in cabinet)"
+          : res.status === 401
+            ? " — AnyModel key invalid/revoked"
+              : res.status === 404 || res.status === 406
+                ? " — image model not found/unsupported"
+                : "";
+      aiWarn("image.raw", `${target} HTTP ${res.status}: ${err.slice(0, 220)}${hint}`);
+      const e = new Error(`AnyModel image error (${res.status})`) as Error & { status?: number };
+      e.status = res.status;
+      throw e;
+    }
+
+    const data = await res.json();
+    const item = data?.data?.[0];
+    if (item?.b64_json) {
+      return Buffer.from(item.b64_json, "base64");
+    }
+    if (item?.url) {
+      const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(10000) });
+      if (imgRes.ok) return Buffer.from(await imgRes.arrayBuffer());
+    }
+    aiLog("image.raw", `${target} returned no image data`);
+    return null;
   }
 
-  const data = await res.json();
-  const item = data?.data?.[0];
-  if (item?.b64_json) {
-    return Buffer.from(item.b64_json, "base64");
-  }
-  if (item?.url) {
-    const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(10000) });
-    if (imgRes.ok) return Buffer.from(await imgRes.arrayBuffer());
-  }
-  aiLog("image.raw", `${target} returned no image data`);
   return null;
 }
 

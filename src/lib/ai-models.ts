@@ -41,10 +41,10 @@ export const ANYMODEL_IMAGE_MODEL = () =>
  * stay in the policy for the day they recover.
  */
 export const IMAGE_MODEL_PROBE_POLICY: Record<string, { skipProbe?: boolean }> = {
-  "anymedia/fibo-lite": { skipProbe: true },
   "xai/grok-imagine-image": { skipProbe: true },
-  "anymedia/fibo-2": { skipProbe: true },
   "xai/grok-imagine-image-2.0": { skipProbe: true },
+  "xai/grok-imagine-image-quality": { skipProbe: true },
+  "am/flux.2-klein-4b": { skipProbe: true },
   "cx/gpt-image-2": { skipProbe: true },
 };
 
@@ -57,14 +57,14 @@ export const imageModelSkipsProbe = (model: string): boolean =>
  * Banner engine status (verified on the live gateway, 2026-12)
  * ==============================================================================
  * Working now, in the order ANYMODEL_IMAGE_CANDIDATES() tries them:
- *   xai/grok-imagine-image      — ~8s, good quality          [PRIMARY]
- *   xai/grok-imagine-image-2.0  — ~18s ($0.02)               [FALLBACK]
- *   anymedia/fibo-2             — ~22s                       [FALLBACK2]
- *   anymedia/fibo-lite          — ~8s, cheapest, LOW QUALITY [EXTRA/last]
+ *   xai/grok-imagine-image         — ~8s, good quality          [PRIMARY]
+ *   xai/grok-imagine-image-2.0     — ~18s ($0.02)               [FALLBACK]
+ *   xai/grok-imagine-image-quality — quality xAI tier           [FALLBACK2]
+ *   am/flux.2-klein-4b             — fast, prompt-sensitive     [EXTRA/last]
  *
  * Currently down / unusable (kept for the day they recover):
- *   am/flux.2-klein-4b          — 503 Service Unavailable
  *   cx/gpt-image-2              — 165s for a 256px render (exceeds budget)
+ *   anymedia/fibo-2, anymedia/fibo-lite — removed (quality not preferred)
  *   ag/gemini-3.1-flash-image, flow/nano-banana*, ag/flux.1-* — retired
  *
  * Every configured engine is render-first (skipProbe) — see the probe policy
@@ -77,16 +77,15 @@ export const imageModelSkipsProbe = (model: string): boolean =>
 export const ANYMODEL_IMAGE_FALLBACK_MODEL = () =>
   process.env.ANYMODEL_IMAGE_FALLBACK_MODEL?.trim() || "xai/grok-imagine-image-2.0";
 
-/** Second fallback engine — verified (~22s at 1280x720 with I2I). */
+/** Second fallback engine — xAI quality tier. */
 export const ANYMODEL_IMAGE_FALLBACK2_MODEL = () =>
-  process.env.ANYMODEL_IMAGE_FALLBACK2_MODEL?.trim() || "anymedia/fibo-2";
+  process.env.ANYMODEL_IMAGE_FALLBACK2_MODEL?.trim() || "xai/grok-imagine-image-quality";
 
 /**
- * Lowest-priority spare engines. anymedia/fibo-lite is kept here as the
- * last resort: cheap and fast but noticeably lower quality.
+ * Lowest-priority spare engines.
  */
 export const ANYMODEL_IMAGE_EXTRA_MODELS = (): string[] =>
-  (process.env.ANYMODEL_IMAGE_EXTRA_MODELS || "anymedia/fibo-lite")
+  (process.env.ANYMODEL_IMAGE_EXTRA_MODELS || "am/flux.2-klein-4b")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -95,7 +94,7 @@ export const ANYMODEL_IMAGE_EXTRA_MODELS = (): string[] =>
  * The full, ordered candidate list the reliable banner engine tries in order:
  * primary → fallback → fallback2 → extra spares. Deduplicated.
  * Default chain: xai/grok-imagine-image → xai/grok-imagine-image-2.0 →
- * anymedia/fibo-2 → anymedia/fibo-lite.
+ * xai/grok-imagine-image-quality → am/flux.2-klein-4b.
  */
 export const ANYMODEL_IMAGE_CANDIDATES = (): string[] => {
   const seen = new Set<string>();
