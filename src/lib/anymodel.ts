@@ -1,9 +1,6 @@
 import { extractJson } from "@/lib/utils";
-import { ANYMODEL_TEXT_MODEL, ANYMODEL_FALLBACK_TEXT_MODEL } from "@/lib/ai-models";
+import { ANYMODEL_TEXT_CANDIDATES } from "@/lib/ai-models";
 
-// Statuses that mean "upstream hiccup", not a config bug — safe to retry on
-// the fallback model. 400 is included because some models reject image_url
-// input with a 400, which a vision-capable fallback resolves.
 const UPSTREAM_RETRYABLE = new Set([400, 408, 425, 429, 500, 502, 503, 504]);
 
 export interface AnyModelMessage {
@@ -18,42 +15,40 @@ export interface ChatAnyModelOptions {
   maxTokens?: number;
   timeoutMs?: number;
   model?: string;
-  /** Override the default fallback model (e.g. a vision-capable model for image inputs). */
   fallback?: string;
 }
 
-/**
- * Single helper for every text-generation call in the app. Talks to the
- * AnyModel OpenAI-compatible gateway (https://anymodel.org/v1) using the
- * shared ANYMODEL_API_KEY and the text model from ANYMODEL_TEXT_MODEL.
- * Returns the raw assistant message content string, or throws on failure.
- * Pass `json: true` to request a strict JSON object response.
- */
 export async function chatAnyModel(options: ChatAnyModelOptions): Promise<string> {
   const apiKey = process.env.ANYMODEL_API_KEY?.trim();
   if (!apiKey) throw new Error("ANYMODEL_API_KEY missing");
 
-  // A hard pick (options.model) is strict — only that model is used, never
-  // swapped for a fallback. Without a pick, retry once on the fallback model.
-  const primary = options.model || ANYMODEL_TEXT_MODEL();
-  const fallback = options.fallback || ANYMODEL_FALLBACK_TEXT_MODEL();
+  const candidates = options.model
+    ? [options.model]
+    : options.fallback
+      ? [ANYMODEL_TEXT_CANDIDATES()[0], options.fallback]
+      : ANYMODEL_TEXT_CANDIDATES();
 
-  const body: Record<string, unknown> = {
-    model: primary,
-    messages: options.messages,
+  const chain = [...new Set(candidates.filter(Boolean))];
+
+  const buildBody = (model: string, strictJson: boolean): Record<string, unknown> => {
+    const body: Record<string, unknown> = {
+      model,
+      messages: options.messages,
+    };
+    if (strictJson && options.json) body.response_format = { type: "json_object" };
+    if (options.temperature != null) body.temperature = options.temperature;
+    if (options.maxTokens) body.max_tokens = options.maxTokens;
+    return body;
   };
-  if (options.json) body.response_format = { type: "json_object" };
-  if (options.temperature != null) body.temperature = options.temperature;
-  if (options.maxTokens) body.max_tokens = options.maxTokens;
 
-  const attempt = async (target: string, timeoutMs: number): Promise<string> => {
+  const attempt = async (model: string, timeoutMs: number, strictJson: boolean): Promise<string> => {
     const res = await fetch("https://anymodel.org/v1/chat/completions", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ...body, model: target }),
+      body: JSON.stringify(buildBody(model, strictJson)),
       signal: AbortSignal.timeout(timeoutMs),
     });
 
@@ -73,35 +68,52 @@ export async function chatAnyModel(options: ChatAnyModelOptions): Promise<string
           : res.status === 404 || res.status === 406
             ? " — text model not found/supported (check ANYMODEL_TEXT_MODEL in .env)"
             : "";
-    console.error(`AnyModel chat failed: ${res.status} — ${err.slice(0, 300)}${hint}`);
+    console.error(`AnyModel ${model} failed: ${res.status} — ${err.slice(0, 300)}${hint}`);
     const e = new Error(`AnyModel AI error (${res.status})`) as Error & { status?: number };
     e.status = res.status;
     throw e;
   };
 
-  try {
-    return await attempt(primary, options.timeoutMs || 30000);
-  } catch (e: any) {
-    // Transient upstream failures (429 / 5xx / timeout / vision-rejecting 400)
-    // → retry once with the fallback model. Auth/config errors (401/402/404/406)
-    // are NOT retried — a different model won't fix a bad key or empty balance.
-    const retryable = e?.name === "TimeoutError" || e?.status === undefined || (e?.status && UPSTREAM_RETRYABLE.has(e.status));
-    if (!retryable || primary === fallback) throw e;
+  const perAttemptMs = Math.min(options.timeoutMs || 30000, 25000);
+  const budgetMs = Math.min(Math.max(options.timeoutMs || 30000, 45000), 55000);
+  const started = Date.now();
+  let lastError: any;
 
-    console.warn(`AnyModel primary model ${primary} failed, falling back to ${fallback}`);
+  for (let i = 0; i < chain.length; i++) {
+    const left = budgetMs - (Date.now() - started);
+    if (left < 2000) break;
+
+    const model = chain[i];
     try {
-      return await attempt(fallback, Math.min(options.timeoutMs || 30000, 20000));
-    } catch (f: any) {
-      console.error(`AnyModel fallback ${fallback} also failed: ${f.message}`);
-      throw f;
+      return await attempt(model, Math.min(perAttemptMs, left), true);
+    } catch (e: any) {
+      lastError = e;
+      console.warn(`AnyModel model ${model} failed: ${e.message}`);
+      const status = e?.status;
+      const retryable =
+        e?.name === "TimeoutError" ||
+        status === undefined ||
+        (status && UPSTREAM_RETRYABLE.has(status));
+      if (!retryable) throw e;
+
+      if (status === 400 && options.json) {
+        const plainLeft = budgetMs - (Date.now() - started);
+        if (plainLeft >= 2000) {
+          try {
+            return await attempt(model, Math.min(perAttemptMs, plainLeft), false);
+          } catch (plainErr: any) {
+            lastError = plainErr;
+          }
+        }
+      }
+
+      if (i < chain.length - 1) await new Promise((r) => setTimeout(r, 600));
     }
   }
+
+  throw lastError || new Error("AnyModel AI error (503)");
 }
 
-/**
- * Same as chatAnyModel but expects a strict JSON object in the response and
- * returns it parsed. Throws when the model returns non-JSON text.
- */
 export async function chatAnyModelJson(options: Omit<ChatAnyModelOptions, "json">): Promise<any> {
   const content = await chatAnyModel({ ...options, json: true });
   return extractJson(content);

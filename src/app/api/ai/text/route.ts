@@ -8,10 +8,25 @@ import { finalFormat } from "@/lib/utils";
 import { chatAnyModelJson } from "@/lib/anymodel";
 import { resolveAtmosphere } from "@/lib/atmospheres";
 
-// Model chain (primary + fallbacks) can take up to ~85s worst case while a
-// gemini pool is down, so the function needs more than the default 60s.
 export const maxDuration = 120;
 export const dynamic = "force-dynamic";
+
+function sourceToHtml(text: string): string {
+  const clean = text.replace(/^SOURCE:.*\n?/, "").trim();
+  return clean
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return "";
+      const heading = trimmed.match(/^#{1,6}\s+(.+)$/);
+      if (heading) {
+        return `<p style="margin: 28px 0 12px; font-size: 20px; font-weight: 900; text-transform: uppercase;">${finalFormat(heading[1])}</p>`;
+      }
+      const plain = trimmed.replace(/^\*\s+/gm, "").replace(/\n/g, " ");
+      return `<p style="margin-bottom: 24px;">${finalFormat(plain)}</p>`;
+    })
+    .join("");
+}
 
 export async function POST(req: Request) {
   try {
@@ -72,25 +87,41 @@ export async function POST(req: Request) {
       ${content.slice(0, 10000)}
     `;
 
-    const result = await chatAnyModelJson({
-      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-      temperature: 0.8,
-      timeoutMs: 40000,
-    });
+    const fallbackTitle = (providedTitle || "New Intel").replace(/["']/g, "").trim();
+    const bannerDescription = `${fallbackTitle} — ${activeDna.name} reacting to this story in a ${atmosphere} setting.`;
 
-    const finalTitle = (result.title || providedTitle || "New Intel").replace(/["']/g, "").trim();
-    let finalBody = finalFormat(result.body || "");
-    if (!finalBody.includes("<p")) {
-      finalBody = finalBody.split("\n\n").map(p => `<p style="margin-bottom: 24px;">${p}</p>`).join("");
+    try {
+      const result = await chatAnyModelJson({
+        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
+        temperature: 0.8,
+        timeoutMs: 40000,
+      });
+
+      const finalTitle = (result.title || fallbackTitle).replace(/["']/g, "").trim();
+      let finalBody = finalFormat(result.body || "");
+      if (!finalBody.includes("<p")) {
+        finalBody = finalBody.split("\n\n").map(p => `<p style="margin-bottom: 24px;">${p}</p>`).join("");
+      }
+
+      const fullHtml = finalBody + getBtcAnalysisBlock(finalFormat(result.analysis || ""), { activeDna, profile }) + getMiningSponsorBlock();
+
+      return NextResponse.json({
+        title: finalTitle,
+        content: fullHtml,
+        banner_description: result.banner || bannerDescription,
+        rewritten: true,
+      });
+    } catch (aiError: any) {
+      console.error("All AnyModel text models failed, falling back to scraped source:", aiError.message);
+      const fullHtml = sourceToHtml(content) + getMiningSponsorBlock();
+      return NextResponse.json({
+        title: fallbackTitle,
+        content: fullHtml,
+        banner_description: bannerDescription,
+        rewritten: false,
+        notice: "AI models are temporarily unavailable — loaded the original article text. You can edit and publish it.",
+      });
     }
-
-    const fullHtml = finalBody + getBtcAnalysisBlock(finalFormat(result.analysis || ""), { activeDna, profile }) + getMiningSponsorBlock();
-
-    return NextResponse.json({
-      title: finalTitle,
-      content: fullHtml,
-      banner_description: result.banner || finalTitle,
-    });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

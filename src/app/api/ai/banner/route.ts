@@ -1,22 +1,21 @@
 import { NextResponse } from "next/server";
 import { getCharacterVisualPrompt } from "@/lib/character";
 import { resolveDna } from "@/lib/character/resolve";
-import { sanitizeBannerPrompt, generateReliableBanner } from "@/lib/image";
+import { sanitizeBannerPrompt, generateReliableBanner, generateSvgBanner } from "@/lib/image";
 import { MOODS } from "@/lib/moods";
 import { verifySessionAnyAction } from "@/lib/auth";
 import { withBudget } from "@/lib/with-budget";
 import { aiLog, aiWarn } from "@/lib/ai-log";
 
-// nano-banana-lite is the banner model: ~4-15s on the gateway. The attempt
-// budget must also cover probing candidates (fast for dead/rate-limited models,
-// up to ~12s each) plus a full render and pin, so 140s keeps one full render
-// inside maxDuration while still allowing a couple of probe+render attempts.
+// Budget covers a full render and IPFS pin while staying safely under
+// maxDuration; on total failure a deterministic SVG banner is returned so
+// the user can still edit and publish.
 export const maxDuration = 150;
 export const dynamic = "force-dynamic";
 
 const KNOWN_MOODS = new Set(MOODS.map((m) => m.id));
 
-const ANYMODEL_ATTEMPT_BUDGET_MS = 140000;
+const ANYMODEL_ATTEMPT_BUDGET_MS = 125000;
 
 type BannerPhase = "probing" | "rendering" | "pinning" | "done";
 
@@ -34,14 +33,13 @@ interface BannerInput {
 /**
  * Runs the full banner job (authorize not included — caller gates).
  * Writes progress into `emit` (called on phase changes) and resolves to the
- * ready banner, or null when every engine failed (no AI image produced path handled by
- * caller).
+ * ready AI banner, or to a deterministic SVG placeholder when every engine failed.
  */
 async function runBannerJob(
   input: BannerInput,
   emit: (phase: BannerPhase, model?: string) => void,
   emitProbe?: (model: string, ok: boolean, status?: number) => void,
-): Promise<{ url: string; model: string } | null> {
+): Promise<{ url: string; model: string; engine: "anymodel" | "svg" }> {
   const activeDna = await resolveDna(input.nftTokenId);
   if (!activeDna) {
     throw Object.assign(new Error(`Mascot DNA not found for token #${input.nftTokenId}. Try a different mascot.`), { status: 404 });
@@ -73,12 +71,12 @@ async function runBannerJob(
 
   if (imageResult) {
     aiLog("banner-route", `OK model=${imageResult.model}`);
-    return imageResult;
+    return { ...imageResult, engine: "anymodel" };
   }
 
-  // Every probed engine failed to produce a real banner.
-  aiWarn("banner-route", "all engines failed - no AI image produced");
-  return null;
+  aiWarn("banner-route", "all engines failed - using deterministic SVG banner");
+  const url = await generateSvgBanner(input.title || "Pager", atmosphere);
+  return { url, model: "", engine: "svg" };
 }
 
 export async function POST(req: Request) {
@@ -99,13 +97,11 @@ export async function POST(req: Request) {
       if (authError) return authError;
 
       const result = await runBannerJob(body, emitProgress);
-      if (result) {
-        if (result.model === "") {
-          return NextResponse.json({ image_url: result.url, image_engine: "", error: "anymodel_failed" });
-        }
-        return NextResponse.json({ image_url: result.url, image_engine: "anymodel", image_model: result.model });
-      }
-      return NextResponse.json({ error: "Banner engine unavailable. Please try again." }, { status: 502 });
+      return NextResponse.json({
+        image_url: result.url,
+        image_engine: result.engine,
+        image_model: result.model || undefined,
+      });
     } catch (error: any) {
       const status = error?.status || 500;
       return NextResponse.json({ error: error.message }, { status });
@@ -150,15 +146,12 @@ export async function POST(req: Request) {
       (async () => {
         try {
           const result = await runBannerJob(body, emit, emitProbe);
-          if (result) {
-            if (result.model === "") {
-              send({ type: "result", image_url: result.url, image_engine: "", error: "anymodel_failed" });
-            } else {
-              send({ type: "result", image_url: result.url, image_engine: "anymodel", image_model: result.model });
-            }
-          } else {
-            send({ type: "error", error: "Banner engine unavailable. Please try again." });
-          }
+          send({
+            type: "result",
+            image_url: result.url,
+            image_engine: result.engine,
+            image_model: result.model || undefined,
+          });
         } catch (e: any) {
           send({ type: "error", error: e?.message || "Banner generation failed" });
         } finally {

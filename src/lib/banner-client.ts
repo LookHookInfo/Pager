@@ -32,8 +32,8 @@ export interface BannerCallbacks {
  * Generate a banner. Banner generation is free, so retrying is safe. The server
  * streams live progress (SSE) while it health-checks engines and renders, then
  * returns the ready image inline (AnyModel, or an SVG placeholder on total
- * failure) or an error. nano-banana-lite renders in ~4s and the server budget is
- * ~120s, so the client waits a bit more than that.
+ * failure) or an error. The server deadline is ~125s, so the client waits a bit
+ * more than that.
  */
 export async function requestBannerJob(
   body: Record<string, unknown>,

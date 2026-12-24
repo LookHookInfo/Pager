@@ -123,7 +123,7 @@ User profiles hide several mechanisms for customizing the protocol's operation:
 *   **Blockchain:** Thirdweb SDK + Base Network (mascot NFT contract priced in $PAGER, GemFun in $HASH).
 *   **Launchpad:** GemFun (hashcoin.farm/gem) — bonding-curve meme-token buy-card on profile pages.
 *   **Database/Auth:** Supabase (`profiles`, `mascots_dna`).
-*   **AI Engine:** AnyModel (Gemini text models + an ordered xAI/Fibo image chain), Jina Reader (scraping).
+*   **AI Engine:** AnyModel (ordered text + image model chains), Jina Reader (scraping).
 *   **Media:** Pinata (IPFS), sharp (WebP compression).
 
 ---
@@ -140,7 +140,7 @@ Required in `.env` / Vercel:
 | `ANYMODEL_TEXT_MODEL` | Primary text model (`ag/gemini-3-flash` by default). |
 | `ANYMODEL_FALLBACK_TEXT_MODEL` | Retry text model on 429/5xx/timeout (`ag/gemini-2.5-flash-lite` by default). |
 | `ANYMODEL_IMAGE_MODEL` | Primary banner engine (`xai/grok-imagine-image` by default, supports I2I, ~8s). |
-| `ANYMODEL_IMAGE_FALLBACK_MODEL` / `ANYMODEL_IMAGE_FALLBACK2_MODEL` / `ANYMODEL_IMAGE_EXTRA_MODELS` | Ordered fallback chain: `xai/grok-imagine-image-2.0` → `anymedia/fibo-2` → `anymedia/fibo-lite`. All defaults live in `src/lib/ai-models.ts`. |
+| `ANYMODEL_IMAGE_FALLBACK_MODEL` / `ANYMODEL_IMAGE_FALLBACK2_MODEL` / `ANYMODEL_IMAGE_EXTRA_MODELS` | Ordered fallback chain: `flow/nano-banana-lite` → `ag/gemini-3.1-flash-image` → `xai/grok-imagine-image-2.0` → `xai/grok-imagine-image-quality` → `cx/gpt-image-2`. All defaults live in `src/lib/ai-models.ts`. |
 | `ANYMODEL_VISION_FALLBACK_MODEL` | Vision model for the DNA scan (`/api/ai/analyze`), `ag/gemini-2.5-flash-lite` by default. |
 | `ANYMODEL_IMAGE_SIZE` | Banner size — see `ANYMODEL_IMAGE_SIZES` in `src/lib/image.ts` (16:9, default `1792x1024`; `1280x720` is proven against the live gateway). |
 | `JINA_API_KEY` | Jina Reader scraping (`/api/ai/scrape`) |

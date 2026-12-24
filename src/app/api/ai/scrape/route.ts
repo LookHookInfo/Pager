@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanJinaMarkdown } from "@/lib/scrape-clean";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -83,54 +84,32 @@ export async function POST(req: Request) {
       }, { status: res.status });
     }
 
-    let markdown = await res.text();
-    
-    // --- TELEGRAM CLEANUP ---
-    if (cleanUrl.includes("t.me")) {
-      markdown = markdown
-        .replace(/\[View in Telegram\]\(.*?\)/gi, "")
-        .replace(/\[View Context\]\(.*?\)/gi, "")
-        .replace(/\[Join Channel\]\(.*?\)/gi, "")
-        .replace(/If you have Telegram, you can view and join.*?right away\./gi, "")
-        .replace(/!\[.*?\]\(https:\/\/cdn4\.cdn-telegram\.org\/img\/.*?\)/gi, "") // Remove TG channel avatars
-        .trim();
-    }
-
-    // --- GLOBAL LINK STRIPPING ---
-    // Удаляем все ссылки из текста, чтобы ИИ не вставлял их в статью.
-    // Оставляем только текст внутри [текст](ссылка) -> текст
-    markdown = markdown.replace(/\[([^\]]+)\]\(https?:\/\/[^\)]+\)/gi, "$1");
-    // Удаляем голые ссылки
-    markdown = markdown.replace(/https?:\/\/[^\s\)]+/gi, "");
-
+    const rawMarkdown = await res.text();
+    const { title, markdown } = cleanJinaMarkdown(rawMarkdown);
     const siteName = new URL(cleanUrl).hostname;
-    // Добавляем контекст источника для ИИ в начало текста
     const textWithSource = `SOURCE: ${siteName}\n\n${markdown}`;
 
     if (!markdown || markdown.length < 50) {
       return NextResponse.json({ error: "Content extraction failed (too short)" }, { status: 422 });
     }
-    
-    const titleMatch = markdown.match(/^#\s+(.*)/);
-    const title = titleMatch ? titleMatch[1] : "Untitled Article";
 
     let mainImage = null;
-    const mdImageMatch = markdown.match(/!\[.*?\]\((https?:\/\/[^\s\)]+(?:\.jpg|\.jpeg|\.png|\.webp|\.gif|assets\.cointelegraph\.com)[^\s\)]*)\)/i);
-    
+    const mdImageMatch = rawMarkdown.match(/!\[.*?\]\((https?:\/\/[^\s\)]+(?:\.jpg|\.jpeg|\.png|\.webp|\.gif|assets\.cointelegraph\.com)[^\s\)]*)\)/i);
+
     if (mdImageMatch) {
       mainImage = mdImageMatch[1];
     } else {
-      const anyImageMatch = markdown.match(/(https?:\/\/[^\s\)]+(?:\.jpg|\.jpeg|\.png|\.webp|\.gif|assets\.cointelegraph\.com)[^\s\)]*)/i);
+      const anyImageMatch = rawMarkdown.match(/(https?:\/\/[^\s\)]+(?:\.jpg|\.jpeg|\.png|\.webp|\.gif|assets\.cointelegraph\.com)[^\s\)]*)/i);
       mainImage = anyImageMatch ? anyImageMatch[1] : null;
     }
 
     console.log("✅ [Scraper] Success! Title:", title, "Image:", mainImage ? "Found" : "Not Found");
 
     return NextResponse.json({
-      title: title,
+      title,
       textContent: textWithSource,
-      siteName: siteName,
-      mainImage: mainImage
+      siteName,
+      mainImage
     });
 
   } catch (error: any) {

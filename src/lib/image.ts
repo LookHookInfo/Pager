@@ -1,16 +1,16 @@
 import sharp from "sharp";
-import { ANYMODEL_IMAGE_MODEL, ANYMODEL_IMAGE_FALLBACK_MODEL, ANYMODEL_IMAGE_FALLBACK2_MODEL, ANYMODEL_IMAGE_CANDIDATES, imageModelSkipsProbe } from "@/lib/ai-models";
+import { ANYMODEL_IMAGE_MODEL, ANYMODEL_IMAGE_FALLBACK_MODEL, ANYMODEL_IMAGE_FALLBACK2_MODEL, ANYMODEL_IMAGE_CANDIDATES } from "@/lib/ai-models";
 import { aiLog, aiWarn } from "@/lib/ai-log";
 import { prewarmIpfs, ipfsGatewayVariants } from "@/lib/ipfs";
 import { uploadBannerToStorage } from "@/lib/storage";
 
 const PINATA_TIMEOUT = 12000;
 
-// Upper bound for a single AnyModel image request. nano-banana-lite renders in
-// ~4s and the fallback chain models in 15-40s, so 150s is generous headroom.
-// The route's withBudget is the real guard; this just prevents an individual
-// fetch from running forever.
-const ANYMODEL_IMAGE_TIMEOUT_MS = 150000;
+// Upper bound for a single AnyModel image request. A healthy engine renders in
+// ~8-22s, so 40s is enough without letting one hung model eat the whole chain.
+const ANYMODEL_IMAGE_TIMEOUT_MS = 40000;
+const ANYMODEL_BANNER_DEADLINE_MS = 115000;
+let lastWorkingModel: string | null = null;
 
 const BANNER_MODERATED_TERMS: Array<[RegExp, string]> = [
   // Trademarked / real-world characters.
@@ -181,13 +181,6 @@ const ANYMODEL_IMAGE_SIZES = new Set([
 ]);
 const DEFAULT_ANYMODEL_IMAGE_SIZE = "1792x1024";
 
-// Short timeout for cheap model probes (256x256) — dead models should fall
-  // through fast so we don't burn the banner budget on them.
-  // Models whose cheapest render already exceeds this budget are exempted from
-  // probing entirely (see IMAGE_MODEL_PROBE_POLICY) — otherwise a probe would
-  // reject a perfectly working engine before it was ever tried.
-const ANYMODEL_PROBE_TIMEOUT_MS = 12000;
-
 /**
  * One raw AnyModel image request returning the raw image buffer (pre-compress,
  * pre-pin), or null when the model returns no usable image. Does not swallow
@@ -196,7 +189,14 @@ const ANYMODEL_PROBE_TIMEOUT_MS = 12000;
 async function rawAnyModelImage(
   target: string,
   prompt: string,
-  opts: { apiKey: string; size: string; timeoutMs: number; inputImage?: string; quality?: string },
+  opts: {
+    apiKey: string;
+    size: string;
+    timeoutMs: number;
+    inputImage?: string;
+    quality?: string;
+    maxAttempts?: number;
+  },
 ): Promise<Buffer | null> {
   const body: Record<string, unknown> = {
     prompt,
@@ -214,7 +214,7 @@ async function rawAnyModelImage(
     if (dataUrl) body.image = dataUrl;
   }
 
-  const maxAttempts = 3;
+  const maxAttempts = opts.maxAttempts ?? 2;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const res = await fetch("https://anymodel.org/v1/images/generations", {
       method: "POST",
@@ -230,8 +230,7 @@ async function rawAnyModelImage(
       const err = await res.text().catch(() => "unknown");
       const retryable = [408, 409, 425, 429, 500, 502, 503, 504].includes(res.status);
       if (retryable && attempt < maxAttempts - 1) {
-        const retryMatch = err.match(/retry in\s+(\d+)s/i);
-        const waitMs = Math.min(15000, Math.max(3000, ((retryMatch ? Number(retryMatch[1]) : 0) || (attempt + 1) * 4) * 1000));
+        const waitMs = Math.min(5000, (attempt + 1) * 1500);
         aiWarn("image.raw", `${target} HTTP ${res.status}, retrying in ${Math.round(waitMs / 1000)}s`);
         await new Promise((r) => setTimeout(r, waitMs));
         continue;
@@ -266,63 +265,30 @@ async function rawAnyModelImage(
   return null;
 }
 
-/**
- * Cheap health-check for a single image model before committing a full render.
- * Sends a tiny 256x256 request with a trivial prompt. Returns the live status:
- * { ok: true } when the model produced image bytes, or { ok: false, status } on
- * failure. `status` is the HTTP code (429/5xx/timeout) so the UI can tell the
- * user exactly why a model was rejected. Costs a fraction of a full banner.
- */
-export async function probeAnyModelImage(model: string): Promise<{ ok: boolean; status?: number }> {
-  const apiKey = process.env.ANYMODEL_API_KEY?.trim();
-  if (!apiKey || !model) return { ok: false };
+async function prepareReferenceImage(dataUrl: string): Promise<string> {
   try {
-    const start = Date.now();
-    const buf = await rawAnyModelImage(model, "solid grey background", {
-      apiKey,
-      size: "256x256",
-      timeoutMs: ANYMODEL_PROBE_TIMEOUT_MS,
-      quality: "low",
-    });
-    const ms = Date.now() - start;
-    aiLog("probe", `${model} ${buf ? "OK" : "no-image"} in ${ms}ms`);
-    return { ok: !!buf };
-  } catch (e: any) {
-    const status = (e as Error & { status?: number })?.status;
-    aiWarn("probe", `${model} FAILED${status ? ` (${status})` : ""}: ${e.message}`);
-    return { ok: false, status };
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    const webp = await sharp(Buffer.from(base64, "base64"))
+      .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer();
+    return `data:image/webp;base64,${webp.toString("base64")}`;
+  } catch {
+    return dataUrl;
   }
 }
 
-/** HTTP statuses that mean "upstream hiccup" — worth one probe retry. */
-const PROBE_RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
-
 /**
- * Probe a model, retrying once on transient upstream errors (429/5xx/timeout)
- * so a momentary blip doesn't wrongly rule out a working engine. Probes are
- * cheap and never produce the paid banner, so this is safe to retry.
- */
-export async function probeAnyModelImageWithRetry(model: string): Promise<{ ok: boolean; status?: number }> {
-  const first = await probeAnyModelImage(model);
-  if (first.ok || first.status === undefined || !PROBE_RETRYABLE.has(first.status)) {
-    return first;
-  }
-  aiLog("probe", `${model} retryable probe (${first.status}), retrying once`);
-  return probeAnyModelImage(model);
-}
-
-/**
- * Primary banner engine with a probe-first strategy (the "health-check before
- * you waste a full render" approach). Candidates are probed cheaply first, then
- * the first model proven alive renders the actual banner. If the chosen model
- * then fails mid-render, the next alive candidate is tried. Only when no
- * candidate can produce a real banner does it return null (→ SVG last resort).
+ * Render-first chain across different provider families. Each render reports its
+ * real HTTP status to the UI; transient 429/5xx models get one second pass after
+ * a cooldown, while 404/401/402/406 are skipped immediately. The last working
+ * model is tried first on subsequent calls.
  *
  * @param prompt        the sanitized visual prompt
  * @param options       size/quality/inputImage (mascot I2I reference)
  * @param candidates    ordered model list to try (defaults to the full chain)
  * @param onProgress    optional callback to observe pipeline phase changes
- * @param onProbe       optional per-model probe verdict (model + ok + HTTP status)
+ * @param onProbe       optional per-model verdict (model + ok + HTTP status)
  */
 export async function generateReliableBanner(
   prompt: string,
@@ -334,11 +300,14 @@ export async function generateReliableBanner(
   const apiKey = process.env.ANYMODEL_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const chain = (candidates && candidates.length ? candidates : ANYMODEL_IMAGE_CANDIDATES()).filter(Boolean);
-  if (chain.length === 0) {
+  const baseChain = (candidates && candidates.length ? candidates : ANYMODEL_IMAGE_CANDIDATES()).filter(Boolean);
+  if (baseChain.length === 0) {
     aiWarn("banner", "no image models configured");
     return null;
   }
+  const chain = lastWorkingModel
+    ? [lastWorkingModel, ...baseChain.filter((m) => m !== lastWorkingModel)]
+    : baseChain;
 
   const requestedSize = options.size || process.env.ANYMODEL_IMAGE_SIZE?.trim() || DEFAULT_ANYMODEL_IMAGE_SIZE;
   const size = ANYMODEL_IMAGE_SIZES.has(requestedSize) ? requestedSize : DEFAULT_ANYMODEL_IMAGE_SIZE;
@@ -346,83 +315,77 @@ export async function generateReliableBanner(
   const inputImage = options.inputImage;
   let dataUrl: string | undefined;
   if (inputImage) {
-    dataUrl = inputImage.startsWith("data:") ? inputImage : (await imageToDataUrl(inputImage)) || undefined;
+    const raw = inputImage.startsWith("data:") ? inputImage : (await imageToDataUrl(inputImage)) || undefined;
+    dataUrl = raw ? await prepareReferenceImage(raw) : undefined;
   }
 
-  // Lazy probe → render loop: for each candidate, cheaply health-check it, then
-  // immediately render full-size if it's alive. This avoids wasting the budget
-  // probing engines we'll never reach, while still reporting each model's live
-  // verdict (ok + HTTP status) so the UI can show the user the engine-by-engine
-  // state instead of a silent progress bar. An alive probe can still fail the
-  // full render (size/I2I support), in which case we move to the next candidate.
-  onProgress?.("probing");
-  let anyAlive = false;
-  for (const model of chain) {
-    // Slow engines skip the health-check and go straight to the render: their
-    // cheapest render already costs more than the probe budget, so probing them
-    // would reject a working engine 100% of the time (measured: cx/gpt-image-2
-    // needs 26-89s per render vs the 12s probe timeout).
-    const skipProbe = imageModelSkipsProbe(model);
-    if (skipProbe) {
-      anyAlive = true;
-      aiLog("banner", `${model} slow engine — probe skipped, rendering directly`);
-    } else {
-      const probe = await probeAnyModelImageWithRetry(model);
-      if (!probe.ok) {
-        onProbe?.({ model, ok: false, status: probe.status });
-        aiLog("banner", `${model} DOWN on probe${probe.status ? ` (${probe.status})` : ""}`);
-        continue;
-      }
-      anyAlive = true;
-      onProbe?.({ model, ok: true });
+  const started = Date.now();
+  const remaining = () => ANYMODEL_BANNER_DEADLINE_MS - (Date.now() - started);
+  const transientFailures: string[] = [];
+  const reported = new Set<string>();
+
+  for (let pass = 0; pass < 2; pass++) {
+    const list = pass === 0 ? chain : transientFailures;
+    if (list.length === 0) continue;
+    if (pass === 1) {
+      if (remaining() < 10000) break;
+      await new Promise((r) => setTimeout(r, 2000));
     }
 
-    // Probe passed (or was skipped) — try the full render now.
-    const start = Date.now();
-    onProgress?.("rendering", model);
-    try {
-      const buffer = await rawAnyModelImage(model, prompt, {
-        apiKey,
-        size,
-        timeoutMs: ANYMODEL_IMAGE_TIMEOUT_MS,
-        inputImage: dataUrl,
-        quality: options.quality,
-      });
-      if (!buffer) {
-        aiWarn("banner", `${model} probe OK but returned no image`);
-        continue;
+    for (const model of list) {
+      if (remaining() < 10000) break;
+      const start = Date.now();
+      onProgress?.("rendering", model);
+      try {
+        const buffer = await rawAnyModelImage(model, prompt, {
+          apiKey,
+          size,
+          timeoutMs: Math.min(ANYMODEL_IMAGE_TIMEOUT_MS, Math.max(5000, remaining())),
+          inputImage: dataUrl,
+          quality: options.quality,
+          maxAttempts: 1,
+        });
+        if (!buffer) {
+          aiWarn("banner", `${model} returned no image`);
+          if (!reported.has(model)) {
+            onProbe?.({ model, ok: false });
+            reported.add(model);
+          }
+          continue;
+        }
+        onProbe?.({ model, ok: true });
+        onProgress?.("pinning");
+        const compressed = await sharp(buffer).webp({ quality: 85, effort: 4 }).toBuffer();
+        const pinned = (await pinBufferToPinata(compressed)) || (await uploadBannerToStorage(compressed, "image/webp"));
+        if (!pinned) {
+          aiWarn("banner", `${model} rendered but pin AND storage fallback failed`);
+          continue;
+        }
+        await prewarmIpfs(pinned);
+        lastWorkingModel = model;
+        aiLog("banner", `${model} OK in ${Date.now() - start}ms size ${size}`);
+        onProgress?.("done", model);
+        return { url: pinned, model };
+      } catch (e: any) {
+        const status = e?.status;
+        aiWarn("banner", `${model} render failed${status ? ` (${status})` : ""}: ${e.message}`);
+        if (!reported.has(model)) {
+          onProbe?.({ model, ok: false, status });
+          reported.add(model);
+        }
+        if (status === 401 || status === 402 || status === 404 || status === 406) continue;
+        if (pass === 0) transientFailures.push(model);
       }
-      onProgress?.("pinning");
-      const compressed = await sharp(buffer).webp({ quality: 85, effort: 4 }).toBuffer();
-      // Pinata is primary, Supabase Storage is the safety net. A render that
-      // took 26-89s must never be discarded because of a storage outage — that
-      // is what used to produce the SVG placeholder.
-      const pinned = (await pinBufferToPinata(compressed)) || (await uploadBannerToStorage(compressed, "image/webp"));
-      if (!pinned) {
-        aiWarn("banner", `${model} rendered but pin AND storage fallback failed`);
-        continue;
-      }
-      // Сразу после пина CID ещё «не прогрелся» на публичных гейтвеях — первые
-      // запросы (OG-прогрев, соцсети) могли бы не получить картинку. Заставляем
-      // гейтвеи забрать блок уже сейчас, чтобы к моменту публикации баннер был
-      // доступен мгновенно.
-      await prewarmIpfs(pinned);
-      aiLog("banner", `${model} OK in ${Date.now() - start}ms size ${size}`);
-      onProgress?.("done", model);
-      return { url: pinned, model };
-    } catch (e: any) {
-      aiWarn("banner", `${model} full render failed: ${e.message}`);
     }
   }
 
-  if (!anyAlive) aiWarn("banner", "no model passed the probe — no banner rendered");
-  else aiWarn("banner", "all probed models failed the full render");
+  aiWarn("banner", "all engines failed - no banner rendered");
   return null;
 }
 
 /**
  * @deprecated kept as a plain cascade for direct/fallback callers; prefer
- * generateReliableBanner (probe-first). Primary banner engine: AnyModel
+ * generateReliableBanner. Primary banner engine: AnyModel
  * (https://anymodel.org/v1). Returns the rendered+bound URL + model, or null.
  */
 export async function generateAnyModelImage(

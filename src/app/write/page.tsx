@@ -277,6 +277,9 @@ function WritePageInner() {
         editorRef.current.innerHTML = textData.content;
       }
       if (textData.banner_description) setBannerDescription(textData.banner_description);
+      if (textData.rewritten === false) {
+        addNotification(textData.notice || "AI models unavailable — original article loaded.", "info");
+      }
 
       setProcessingStep("banner");
 
